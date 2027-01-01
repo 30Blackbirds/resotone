@@ -19,6 +19,8 @@ export default defineConfig({
           server,
         },
       },
+      // The sites of Getting started, which are made with the newest versions on npm. Every night.
+      { test: { name: 'starters', include: ['starters/*.test.ts'], testTimeout: 60_000, hookTimeout: 600_000, server } },
     ],
     // `pnpm test:coverage` writes coverage/lcov.info for SonarQube (sonar-project.properties).
     coverage: {

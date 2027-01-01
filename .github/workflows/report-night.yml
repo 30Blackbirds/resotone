@@ -1,0 +1,46 @@
+# Opens an issue about a night that did not pass, or comments on the one still
+# open. GitHub mails a failed scheduled run only to whoever last edited the
+# schedule, so the failure is also an issue everyone can see.
+name: Report a failed night
+
+on:
+  workflow_call:
+    inputs:
+      title:
+        description: The title of the issue, which also finds the open one
+        type: string
+        required: true
+      result:
+        description: The result of the job that did not pass
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  report:
+    name: Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ inputs.title }}
+          BODY: |
+            Result: ${{ inputs.result }}, on ${{ github.sha }}.
+            Run, with its logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Close this issue when a full run passes again.
+        run: |
+          set -euo pipefail
+          open="$(gh issue list --state open --app github-actions --limit 100 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY" --label bug
+          fi

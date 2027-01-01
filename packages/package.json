@@ -6,10 +6,11 @@
   "packageManager": "pnpm@10.0.0",
   "scripts": {
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc --noEmit -p starters",
     "test": "vitest run --project unit",
     "test:coverage": "vitest run --project unit --coverage",
-    "test:packed": "vitest run --project packed"
+    "test:packed": "vitest run --project packed",
+    "test:starters": "vitest run --project starters"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

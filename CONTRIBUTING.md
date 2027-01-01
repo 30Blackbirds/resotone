@@ -117,6 +117,22 @@ RESONANS_TEST_DB_URL='postgres://postgres:ci@127.0.0.1:5499/postgres?sslmode=dis
 The `ts` and `vue` examples in the README of each package, `docs/client.md` and `docs/nuxt.md` are
 part of that test: the first line of each names its file.
 
+**Getting started** in Studio shows how to make a site in Nuxt, Next.js, Astro and SvelteKit
+(`studio/app/utils/siteSnippets.ts`). `pnpm test:starters` makes each of them with the commands and
+the files shown there, builds it for production and uses it against the real server. It needs the
+same as `pnpm test:packed`, and the network: it takes the newest version of each framework from npm.
+
+```bash
+export RESONANS_TEST_DB_URL='postgres://postgres:ci@127.0.0.1:5499/postgres?sslmode=disable'
+pnpm test:starters                  # all four, about two minutes
+STARTER=astro pnpm test:starters    # one of nuxt, next, astro and sveltekit
+```
+
+It does not run on a pull request, because a new version of a framework would stop work that has
+nothing to do with it. Run it when you change those files or a package. `starter-sites.yml` runs it
+every night, and by hand (`gh workflow run starter-sites.yml`). A night that does not pass opens an
+issue. The log names the version of everything the site was made with.
+
 ## The one rule that is really ours
 
 **A test that passes is not yet evidence.** Before you claim a guard works, break the

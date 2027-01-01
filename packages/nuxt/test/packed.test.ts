@@ -1,11 +1,9 @@
 // The module as npm would hold it: packed, installed from the file in a Nuxt site, built for
 // production and run against the real server. The site's files are the examples of the README and of
 // docs/nuxt.md, with a menu around them.
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -15,6 +13,7 @@ import { parse, stringify } from 'yaml'
 import { album, band, text } from '../../../studio/test/fake.ts'
 import { pack, packageManager, writeExamples } from '../../client/test/package.ts'
 import { freePort, REPO, startServer } from '../../client/test/server.ts'
+import { startSite, startStudio } from '../../client/test/site.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'resotone-nuxt-'))
 const site = join(dir, 'site')
@@ -29,25 +28,16 @@ const hidden = text(0)
 let server: Awaited<ReturnType<typeof startServer>>
 let files: string[]
 let env: Record<string, string>
-/** The page Studio is: it shows the preview in a frame, and talks to it. */
-let studio: Server
+let studio: Awaited<ReturnType<typeof startStudio>>
 let livePage: string
 let browser: Browser
 const stops: (() => void)[] = []
 
-/** Starts the site that was built, and gives its address and what it has logged. */
-async function startSite(settings: Record<string, string>) {
-  const port = await freePort()
-  const url = `http://127.0.0.1:${port}`
-  const running = spawn(process.execPath, [join(site, '.output/server/index.mjs')], { env: { ...settings, HOST: '127.0.0.1', PORT: String(port) } })
-  stops.push(() => running.kill())
-  const seen = { url, log: '' }
-  for (const out of [running.stdout, running.stderr]) out.on('data', (line) => (seen.log += line))
-  for (let tries = 0; !(await fetch(`${url}/_nuxt/`).then(() => true, () => false)); tries++) {
-    if (running.exitCode !== null || tries === 100) throw new Error(`the site did not start:\n${seen.log}`)
-    await new Promise((done) => setTimeout(done, 100))
-  }
-  return seen
+/** Starts the site that was built. */
+async function start(settings: Record<string, string>) {
+  const running = await startSite(site, '.output/server/index.mjs', { env: settings, ready: '/_nuxt/' })
+  stops.push(running.stop)
+  return running
 }
 
 interface Locked { specifier: string; version: string }
@@ -77,17 +67,13 @@ function install(file: string) {
   execFileSync('pnpm', ['install', '--offline', '--frozen-lockfile', '--ignore-workspace'], { cwd: site, stdio: 'pipe' })
 }
 
-let live: Awaited<ReturnType<typeof startSite>>
+let live: Awaited<ReturnType<typeof start>>
 
 const get = (path: string, from = live.url) => fetch(from + path, { redirect: 'manual', headers: { accept: 'text/html' } })
 const preview = async (slug: string, token?: string) => `/preview/page/${slug}?token=${encodeURIComponent(token ?? (await server.token(slug)))}&locale=en`
 
 beforeAll(async () => {
-  studio = createServer((request, answer) => {
-    const shown = new URL(request.url!, 'http://studio').searchParams.get('show')
-    answer.setHeader('Content-Type', 'text/html').end(`<iframe src="${shown?.replaceAll('&', '&amp;')}" width="800" height="600"></iframe>
-      <script>window.heard = []; addEventListener('message', (e) => heard.push(e.data))</script>`)
-  }).listen(0, '127.0.0.1')
+  studio = await startStudio()
 
   const packed = pack('nuxt', dir)
   files = packed.files
@@ -127,13 +113,13 @@ beforeAll(async () => {
   await server.move('first-post', 'post', { title: { en: postTitle } }, { type: 'post' })
   await publish('right', { title: { en: hidden } }, { type: 'answers' })
 
-  env = await server.settings(`http://127.0.0.1:${(studio.address() as AddressInfo).port}`)
-  ;[live, browser] = await Promise.all([startSite(env), chromium.launch()])
+  env = await server.settings(studio.url)
+  ;[live, browser] = await Promise.all([start(env), chromium.launch()])
 })
 afterAll(async () => {
   await browser?.close()
   for (const stop of stops) stop()
-  studio?.close()
+  studio?.stop()
   server?.stop()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -197,7 +183,7 @@ describe('a visitor', () => {
   it('gets another language, for a page or for the whole site', async () => {
     expect(await (await get('/da/live')).text()).toContain(`<h1>${danish}</h1>`)
     expect(await (await get('/da/new')).text()).toContain('Some of this page is not translated.')
-    const inDanish = await startSite({ ...env, RESOTONE_LOCALE: 'da' })
+    const inDanish = await start({ ...env, RESOTONE_LOCALE: 'da' })
     expect(await (await get('/live', inDanish.url)).text()).toContain(`<h1>${danish}</h1>`)
   })
 
@@ -277,7 +263,7 @@ describe('when Resotone does not answer', () => {
       [{ RESOTONE_TOKEN: 'rk_pub_wrong', RESOTONE_PREVIEW_TOKEN: 'rk_prv_wrong' }, 'answered 401'],
       [{ RESOTONE_URL: '', RESOTONE_STUDIO: '' }, 'url is not set'],
     ] as const) {
-      const broken = await startSite({ ...env, ...wrong })
+      const broken = await start({ ...env, ...wrong })
       for (const path of ['/live', await preview('live', token), '/_resotone/page/page/live', `/_resotone/draft/page/live?token=${token}`]) {
         const answer = await get(path, broken.url)
         expect([why, path, answer.status]).toEqual([why, path, 503])
@@ -334,16 +320,12 @@ describe('in a browser', () => {
   })
 
   it('a change in Studio is drawn on the preview, until the preview is left', async () => {
-    const page = await browser.newPage()
-    const show = (path: string) => page.goto(`${env.RESOTONE_STUDIO}/?show=${encodeURIComponent(live.url + path)}`)
-    await show('/preview/page/live')
-    await page.frameLocator('iframe').getByText('Open the preview from Studio').first().waitFor()
+    const closed = await studio.show(browser, `${live.url}/preview/page/live`)
+    await closed.site.getByText('Open the preview from Studio').first().waitFor()
+    await closed.page.close()
 
-    await show(await preview('live'))
-    const heard = (type: string) => page.waitForFunction((type) => (window as unknown as { heard: { type: string }[] }).heard.some((m) => m.type === type), type)
-    const say = (message: object) => page.evaluate((message) => window.frames[0]!.postMessage({ source: 'resotone-studio', v: 2, ...message }, '*'), message)
-    const site = page.frames()[1]!
-    await heard('ready')
+    const { page, site, hear, heard, say } = await studio.show(browser, live.url + (await preview('live')))
+    await hear({ type: 'ready' })
 
     const envelope = { type: 'page', slug: 'live', data: { title: postTitle }, components: [] }
     await say({ type: 'update', envelope })
@@ -356,7 +338,7 @@ describe('in a browser', () => {
     await page.waitForTimeout(300)
     expect(await heading(site).innerText()).toBe(title)
     expect(await site.locator('[data-resotone-overlay], [data-resotone-path]').count()).toBe(0)
-    expect(await page.evaluate(() => (window as unknown as { heard: { type: string }[] }).heard.filter((m) => m.type === 'pong'))).toEqual([])
+    expect(await heard('pong')).toEqual([])
     await page.close()
   })
 })

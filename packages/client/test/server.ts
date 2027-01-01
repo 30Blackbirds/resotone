@@ -98,7 +98,7 @@ export async function startServer(dir: string) {
   }
 
   /** The preview token Studio makes for a page. */
-  const token = async (slug: string) => (await edit<{ token: string }>('POST', 'preview-token', { type: 'page', slug })).token
+  const token = async (slug: string, type = 'page') => (await edit<{ token: string }>('POST', 'preview-token', { type, slug })).token
 
   /** What a site is started with: new keys, and the two addresses. */
   async function settings(studio: string) {

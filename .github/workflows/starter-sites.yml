@@ -1,0 +1,96 @@
+# The sites of Getting started, every night: each is made with the commands and
+# the files that Studio shows, with the newest version of its framework and our
+# packages from this commit, built for production and used against the real
+# server (packages/starters). The same as `pnpm test:starters` in packages/.
+#
+# Not on pull requests: a framework that changes would stop work that has nothing
+# to do with it. A night that does not pass opens an issue, or comments on the
+# one still open.
+name: Starter sites
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: Site (${{ matrix.framework }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [nuxt, next, astro, sveltekit]
+    defaults:
+      run:
+        working-directory: packages
+    # The same Postgres as the `Tenant isolation` job (same tag and digest).
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    # This job runs code that came to npm today. So it has no secret, leaves no
+    # token in the checkout, and saves no cache that another job would read.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # 24 reads siteSnippets.ts as it is, and the frameworks' newest versions need it.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      # corepack reads `packageManager` from packages/package.json.
+      - name: Enable corepack (pnpm pinned by packageManager)
+        run: corepack enable
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright-core install --with-deps --only-shell chromium
+
+      - name: Make the site, build it and use it
+        env:
+          GOTOOLCHAIN: local
+          STARTER: ${{ matrix.framework }}
+          RESONANS_TEST_DB_URL: postgres://ci:ci@localhost:5432/ci?sslmode=disable
+        run: pnpm test:starters
+
+  # `!= 'success'` and not failure(): a job stopped by its timeout counts as
+  # cancelled.
+  report-nightly:
+    name: Report a failed night
+    needs: site
+    if: always() && github.event_name == 'schedule' && needs.site.result != 'success'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/report-night.yml
+    with:
+      title: The nightly check of the starter sites did not pass
+      result: ${{ needs.site.result }}
