@@ -3,6 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "description": "Shows the pages of a Resotone installation in a Nuxt site, and drafts beside the editor.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/30Blackbirds/resotone.git",
+    "directory": "packages/nuxt"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

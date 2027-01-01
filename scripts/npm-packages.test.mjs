@@ -1,0 +1,143 @@
+// What npm-packages.mjs lets through and what it stops, with packed files made here, and a stand-in for npm.
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { check, publish } from './npm-packages.mjs'
+
+const SCRIPT = fileURLToPath(new URL('./npm-packages.mjs', import.meta.url))
+const VERSION = '1.2.3'
+const FILES = ['package.json', 'README.md', 'LICENSE', 'dist/index.js', 'dist/index.d.ts']
+const manifestOf = (name, more = {}) => ({
+  name: `@resotone/${name}`,
+  version: VERSION,
+  license: 'X',
+  repository: { type: 'git', url: 'git+https://github.com/30Blackbirds/resotone.git', directory: `packages/${name}` },
+  publishConfig: { access: 'public' },
+  exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
+  ...more,
+})
+
+describe('check', () => {
+  const none = { faults: [], missing: [] }
+  const checked = (more, files = FILES) => check({ manifest: manifestOf('client', more), files }, 'client', VERSION)
+
+  it('passes a package that is ready', () => assert.deepEqual(checked({}), none))
+
+  for (const [what, more, files, expected] of [
+    ['another name', { name: '@resotone/other' }, FILES, /^name is/],
+    ['another version', { version: '0.0.0' }, FILES, /^version is/],
+    ['the repository in small letters', { repository: { url: 'git+https://github.com/30blackbirds/resotone.git', directory: 'packages/client' } }, FILES, /^repository\.url is/],
+    ['the directory of another package', { repository: { ...manifestOf('client').repository, directory: 'packages/nuxt' } }, FILES, /^repository\.directory is/],
+    ['no public access', { publishConfig: undefined }, FILES, /^publishConfig\.access is/],
+    ['no exports', { exports: undefined }, FILES, /^exports names no file/],
+    ['an entry that was not built', {}, FILES.filter((f) => f !== 'dist/index.js'), /^dist\/index\.js is in exports/],
+    ['no README', {}, FILES.filter((f) => f !== 'README.md'), /^README\.md is not/],
+    ['a source file', {}, [...FILES, 'src/index.ts'], /^src\/index\.ts does not belong/],
+    ['a settings file', {}, [...FILES, '.env'], /^\.env does not belong/],
+    ['a test', {}, [...FILES, 'dist/client.test.js'], /^dist\/client\.test\.js does not belong/],
+  ]) {
+    it(`finds ${what}`, () => {
+      const { faults, missing } = checked(more, files)
+      assert.equal(faults.length, 1, faults.join())
+      assert.match(faults[0], expected)
+      assert.deepEqual(missing, [])
+    })
+  }
+
+  for (const [what, more, files, expected] of [
+    ['private', { private: true }, FILES, /"private" is set/],
+    ['no licence', { license: undefined }, FILES, /"license" is not set/],
+    ['no text of the licence', {}, FILES.filter((f) => f !== 'LICENSE'), /packages\/LICENSE/],
+  ]) {
+    it(`says what the owner has not chosen: ${what}`, () => {
+      const { faults, missing } = checked(more, files)
+      assert.deepEqual(faults, [])
+      assert.equal(missing.length, 1)
+      assert.match(missing[0], expected)
+    })
+  }
+})
+
+describe('publish', () => {
+  let dir
+  /** A packed file, as `pack` leaves it. */
+  const packed = (name, more) => {
+    const from = join(dir, name)
+    for (const f of FILES) {
+      mkdirSync(dirname(join(from, 'package', f)), { recursive: true })
+      writeFileSync(join(from, 'package', f), f === 'package.json' ? JSON.stringify(manifestOf(name, more)) : '')
+    }
+    execFileSync('tar', ['-czf', join(dir, `resotone-${name}-${VERSION}.tgz`), '-C', from, ...FILES.map((f) => `package/${f}`)])
+  }
+  /** Runs publish against an npm that answers with these statuses, and collects what was published. */
+  const run = async (statuses, { failing } = {}) => {
+    const put = []
+    const error = await publish(VERSION, dir, {
+      get: async (url) => {
+        const status = statuses[url.includes('%2fclient/') ? 'client' : 'nuxt']
+        if (!status) throw new TypeError('fetch failed')
+        assert.ok(url.endsWith(`/${VERSION}`), url)
+        return { status }
+      },
+      put: (file) => {
+        const name = file.includes('-client-') ? 'client' : 'nuxt'
+        if (name === failing) throw new Error('npm publish failed')
+        put.push(name)
+      },
+    }).then(() => undefined, (e) => e.message)
+    return { put, error }
+  }
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'npm-packages-'))
+    packed('client')
+    packed('nuxt')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('publishes both', async () => {
+    assert.deepEqual(await run({ client: 404, nuxt: 404 }), { put: ['client', 'nuxt'], error: undefined })
+  })
+
+  it('stops when the second fails, and the next run publishes only that', async () => {
+    assert.deepEqual(await run({ client: 404, nuxt: 404 }, { failing: 'nuxt' }), { put: ['client'], error: 'npm publish failed' })
+    assert.deepEqual(await run({ client: 200, nuxt: 404 }), { put: ['nuxt'], error: undefined })
+  })
+
+  it('does nothing when npm has both', async () => {
+    assert.deepEqual(await run({ client: 200, nuxt: 200 }), { put: [], error: undefined })
+  })
+
+  it('fails when npm is down, and does not take it for a version that is missing', async () => {
+    assert.deepEqual(await run({}), { put: [], error: 'npm does not answer: fetch failed' })
+    assert.deepEqual(await run({ client: 503 }), { put: [], error: `npm answered 503 when asked for @resotone/client@${VERSION}` })
+  })
+
+  it('publishes neither when one of them has no licence', async () => {
+    packed('nuxt', { license: undefined, private: true })
+    const { put, error } = await run({ client: 404, nuxt: 404 })
+    assert.deepEqual(put, [])
+    assert.match(error, /@resotone\/nuxt: "private" is set[^]*@resotone\/nuxt: "license" is not set/)
+  })
+
+  it('ends the process with an error, in one line that Actions can show', () => {
+    packed('client', { license: undefined })
+    const { status, stderr } = spawnSync(process.execPath, [SCRIPT, 'publish', VERSION, dir], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true' } })
+    assert.equal(status, 1)
+    assert.match(stderr, /^::error title=npm packages::Nothing is published.*"license" is not set.*\n$/)
+  })
+})
+
+describe('the command', () => {
+  for (const args of [[], ['publish'], ['publish', 'v1.2.3', 'd'], ['publish', '', 'd'], ['pack', '1.2.3'], ['dry-run', '1.2.3']]) {
+    it(`refuses "${args.join(' ')}"`, () => {
+      const { status, stderr } = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } })
+      assert.equal(status, 1)
+      assert.match(stderr, /^usage:/)
+    })
+  }
+})

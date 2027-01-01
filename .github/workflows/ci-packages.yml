@@ -1,6 +1,7 @@
 # The npm packages for sites (packages/): typecheck, unit tests, and each package
 # packed, installed from the file in a site of its own and used against the real
-# server. Nothing is published here, and the job reads no secret.
+# server. Nothing is published here, and the job reads no secret. semantic-release.yml publishes;
+# the dry run here does the same up to that point.
 name: CI (Packages)
 
 on:
@@ -71,6 +72,12 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
+
+      - name: What stops a package from being published (self-test)
+        run: node --test ../scripts/npm-packages.test.mjs
+
+      - name: Publish to npm, as a dry run
+        run: node ../scripts/npm-packages.mjs dry-run
 
       # For the preview page of the Nuxt site. `--only-shell` leaves out the
       # browser with a window, which no test uses.
