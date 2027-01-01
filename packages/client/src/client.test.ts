@@ -38,7 +38,7 @@ const failure = (p: Promise<unknown>): Promise<Error & { status?: number }> => p
 describe('page', () => {
   it('asks for the page with the key of published content', async () => {
     expect(await client().page('midnat-havn')).toEqual(page)
-    expect(asked[0]!.url).toBe('/delivery/v1/page/midnat-havn?')
+    expect(asked[0]!.url).toBe('/delivery/v1/page/midnat-havn')
     expect(asked[0]!.headers.authorization).toBe(`Bearer ${KEY}`)
   })
 
@@ -51,12 +51,12 @@ describe('page', () => {
 
   it.each([['releases/midnat-havn'], ['/releases/midnat-havn/'], [['releases', 'midnat-havn']]])('takes an address with several parts: %j', async (slug) => {
     await client().page(slug)
-    expect(asked[0]!.url).toBe('/delivery/v1/page/releases/midnat-havn?')
+    expect(asked[0]!.url).toBe('/delivery/v1/page/releases/midnat-havn')
   })
 
   it('takes letters of any language', async () => {
     await client().page('fjord-på-ø')
-    expect(decodeURI(asked[0]!.url!)).toBe('/delivery/v1/page/fjord-på-ø?')
+    expect(decodeURI(asked[0]!.url!)).toBe('/delivery/v1/page/fjord-på-ø')
   })
 
   it.each(['', '/', '../../api/v1/me', 'a/../b', 'a?draft=true', 'a#b', 'a b', 'a%2Fb', 'a\\b', 'http://x.test'])('does not ask for an address that no page can have: %j', async (slug) => {
@@ -73,7 +73,7 @@ describe('page', () => {
 
   it('keeps the path an installation is under', async () => {
     await client({ url: `${url}/cms/` }).page('a')
-    expect(asked[0]!.url).toBe('/cms/delivery/v1/page/a?')
+    expect(asked[0]!.url).toBe('/cms/delivery/v1/page/a')
   })
 })
 

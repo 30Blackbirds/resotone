@@ -113,7 +113,7 @@ export function createClient(options: ClientOptions): Client {
     const language = locale || options.locale
     if (language) query.set('locale', language)
     if (token) query.set('token', token)
-    const url = `${installation()}/delivery/v1/${token ? 'preview/' : ''}${path}?${query}`
+    const url = `${installation()}/delivery/v1/${token ? 'preview/' : ''}${path}${query.size ? `?${query}` : ''}`
     const late = AbortSignal.timeout(timeout)
 
     let status: number | undefined
