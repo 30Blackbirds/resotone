@@ -2,9 +2,11 @@
 
 Storyblok-style editing: the Studio shows the tenant's own frontend in an
 iframe next to the form, updates it live from the **unsaved** document, and a
-click on an element in the preview jumps to its field.
+click on an element in the preview jumps to its field. Plain texts can also be typed
+straight on the page.
 
-This directory is a dependency-free reference site (`server.mjs` + `index.html`).
+This directory is a dependency-free reference site (`server.mjs`, `index.html`, and
+`preview.html`, which only a preview gets).
 It is both the local test bed and the integration guide for real frontends
 (a learning platform, a blog).
 
@@ -15,14 +17,15 @@ Studio (editor)                          Frontend preview route (iframe)
 ───────────────                          ───────────────────────────────
 POST /api/v1/preview-token  ─ token ─►   GET /delivery/v1/preview/{type}/{slug}?token=…
                                          renders the draft server-side (first paint)
-                             ◄─ ready ─  bridge loaded, ResonansBridge.init(...)
+                             ◄─ ready ─  bridge loaded, ResotoneBridge.init(...)
 POST /api/v1/preview/envelope
 (unsaved body → envelope)   ─ update ─►  onUpdate(envelope) → re-render
-click/focus a block or field ─ select ─► "✎ Valgt blok" frame on that element
-select block/field in editor ◄─ select ─ click on [data-resotone-path]
+select a component          ─ select ─► frame with its name on [data-resotone-key]
+select component and field ◄─ select ─  click on a component or a value
+field in the panel follows ◄─── text ─  typing in [data-resotone-text]
 ```
 
-All messages are `{ source, v: 1, type, ... }`. The Studio accepts messages only
+All messages are `{ source, v: 2, type, ... }`. The Studio accepts messages only
 from the iframe's window **and** the origin of the preview address that is shown,
 and posts only to that origin. The bridge accepts messages only from
 `window.parent` **and** its configured `studioOrigin`, and posts only to it.
@@ -48,10 +51,10 @@ and posts only to that origin. The bridge accepts messages only from
    `Cross-Origin-Resource-Policy: same-origin` refuses that, and a site without the bridge then
    counts as not answering.
 3. **Bridge.** On the preview route only, load
-   `<resotone>/bridge/v1/resotone-bridge.js` and call:
+   `<resotone>/bridge/v2/resotone-bridge.js` and call:
 
    ```js
-   ResonansBridge.init({
+   ResotoneBridge.init({
      studioOrigin: 'https://studio.example', // site configuration, NOT from the URL
      onUpdate: (envelope) => render(envelope),
      accent: '#0059b3', // optional: color of the hover and selection frames
@@ -60,13 +63,40 @@ and posts only to that origin. The bridge accepts messages only from
 
    `studioOrigin` must come from the site's own configuration. Reading it from
    the query string would let any page that frames the preview drive it.
-4. **Mark rendered values** with the path of the value in the delivery envelope:
-   `data-resotone-path="data.seoTitle"`, `data-resotone-path="components.2.heading"`.
-   In Vue: `v-bind="ResonansBridge.attr('components.' + i + '.heading')"`.
-   Only mark elements on the preview route.
+4. **Mark the page up** with four attributes. `ResotoneBridge.attrs()` spells them; in Vue,
+   `v-bind="ResotoneBridge.attrs({ key: c._key, component: c._type })"`.
+
+   | `attrs()` | Attribute | On |
+   | --- | --- | --- |
+   | `key` | `data-resotone-key` | The outer element of a component: its `_key`. Two components of one type are told apart by it, and one inside another is selected on its own |
+   | `component` | `data-resotone-component` | The same element: the component's `_type`, shown on the frame |
+   | `path` | `data-resotone-path` | The element of a value: its path in the envelope, such as `components.2.items.0.title` or `data.summary` |
+   | `text: true` | `data-resotone-text` | The same element, when it shows a plain text and nothing else. It can be typed in |
+
+   Only mark elements in a preview.
 5. **Render from the envelope.** `onUpdate` receives the same shape as the
    delivery API, so the production renderer is reused as is. Render draft strings
    as text, never through `innerHTML` without the site's normal sanitizing.
+
+### Text typed on the page
+
+An editor turns it on with **Edit text on the page**. What is typed goes to the field in Studio
+and is saved with the draft. Studio takes it for a field of plain text, of one line or several;
+in a field of one line a line break becomes a space. Rich text is edited in Studio's panel, also
+if the site marks it as text, and so is everything else, such as a title of the page, a choice or
+a link.
+
+`onUpdate` is not called while the cursor is in a text, since drawing the page again would take
+the cursor away. The newest envelope is kept, and `onUpdate` gets it when the text is left. An
+element with `data-resotone-text` must hold the text alone: the bridge writes the draft's text
+into it when a site that only draws what changed leaves an undone text standing.
+
+### Without the bridge, and with v1
+
+A preview without the bridge is shown, and Studio says that clicks do not select. A site that
+loads `/bridge/v1/resotone-bridge.js` (`ResonansBridge.init` and `ResonansBridge.attr(path)`)
+keeps working: clicks select by path, and **Edit text on the page** is off. To move to v2, change
+the address and the name, and mark components and texts as above.
 
 Then add the address under **Project settings > Preview** in Studio. A project can have several,
 such as the live site and one on your own machine; each editor picks which one to see.

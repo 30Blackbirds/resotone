@@ -232,14 +232,15 @@ func TestDeliveryPreviewDraft(t *testing.T) {
 	if env.Slug != "draft-page" || env.Data["title"] != "Udkast" {
 		t.Errorf("preview envelope = %+v", env)
 	}
-	// No token → 401.
-	if rec := get(h, "/delivery/v1/preview/page/draft-page", "", ""); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no token = %d, want 401", rec.Code)
+	// No token → 401. The code tells a site that its key is not what is wrong.
+	const code = `"code":"invalid_preview_token"`
+	if rec := get(h, "/delivery/v1/preview/page/draft-page", "", ""); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), code) {
+		t.Fatalf("no token = %d %s, want 401 with %s", rec.Code, rec.Body, code)
 	}
 	// Token for a different slug → 403 scope mismatch.
 	bad := preview.Sign([]byte(secret), preview.Claims{Tenant: tenantA.String(), Type: "page", Slug: "other", Exp: time.Now().Add(time.Minute).Unix()})
-	if rec := get(h, "/delivery/v1/preview/page/draft-page?token="+bad, "", ""); rec.Code != http.StatusForbidden {
-		t.Fatalf("scope mismatch = %d, want 403", rec.Code)
+	if rec := get(h, "/delivery/v1/preview/page/draft-page?token="+bad, "", ""); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), code) {
+		t.Fatalf("scope mismatch = %d %s, want 403 with %s", rec.Code, rec.Body, code)
 	}
 }
 

@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reactive } from 'vue'
-import { parseBridgeMessage, setText } from '../visualEditing'
-import { band } from '../../../test/fake'
+import { parseBridgeMessage } from '../visualEditing'
 import { Heartbeat, type Timers } from './heartbeat'
 
 const SRC = {}
@@ -24,35 +22,6 @@ describe('bridge protocol v1 and v2', () => {
     expect(msg({ v: 2, type: 'palette', key: 'typed' })).toEqual({ type: 'palette' })
     expect(msg({ v: 2, type: 'other' })).toBeNull()
     expect(msg({ v: 3, type: 'ready' })).toBeNull()
-  })
-
-  it('sets typed text in a reactive body, also when a proxy sits inside a plain object', () => {
-    const heading = { da: band(0).name }
-    const block = reactive({ _key: 'h', heading })
-    for (const body of [reactive({ body: [block] }), { body: [block] }]) {
-      expect(setText(body, 'body.0.heading', band(1).name, 'da')).toEqual({ body: [{ _key: 'h', heading: { da: band(1).name } }] })
-      expect(heading.da).toBe(band(0).name)
-    }
-  })
-
-  it('sets typed text, per language for translated fields', () => {
-    const body = { title: 'a', body: [{ _key: 'h', heading: { da: 'Hej', en: 'Hi' } }], tags: ['x'] }
-    expect(setText(body, 'title', 'b')!.title).toBe('b')
-    const next = setText(body, 'body.0.heading', 'Hallo', 'da')!
-    expect(next.body).toEqual([{ _key: 'h', heading: { da: 'Hallo', en: 'Hi' } }])
-    expect((body.body[0]!.heading as Record<string, string>).da).toBe('Hej') // the input is not changed
-    expect(setText(body, 'new', 'x')!.new).toBe('x')
-    // The first text of a translated field is that of its language.
-    expect(setText(body, 'new', 'x', 'da')!.new).toEqual({ da: 'x' })
-    // An emptied text stores no value, as in the form; a list keeps its places.
-    expect(setText({ title: 'a' }, 'title', '')).toEqual({})
-    expect(setText({ lead: { da: 'a', en: 'b' } }, 'lead', '', 'da')).toEqual({ lead: { en: 'b' } })
-    expect(setText({ lead: { da: 'a' } }, 'lead', '', 'da')).toEqual({})
-    expect(setText({ words: ['a', 'b'] }, 'words.0', '')).toEqual({ words: ['', 'b'] })
-    expect(setText(body, 'tags', 'x', 'da')).toBeNull()
-    expect(setText(body, 'missing.deep', 'x', 'da')).toBeNull()
-    expect(setText(body, 'title.x', 'x', 'da')).toBeNull()
-    expect(setText(body, 'bad path!', 'x', 'da')).toBeNull()
   })
 })
 

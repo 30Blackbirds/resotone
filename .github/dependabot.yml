@@ -13,7 +13,8 @@
 # Only the two ecosystems this change pins are watched. `gomod` and `npm` are
 # left out ON PURPOSE, not forgotten: Go dependencies are already covered by
 # `govulncheck` in CI (which gates on REACHABILITY rather than on a version
-# number), and the npm trees are release tooling plus studio's build chain,
+# number), and the npm trees are release tooling plus the build chains of studio
+# and packages (the packages themselves have no dependencies),
 # where a version-update flood would bury the security updates that already
 # work. Add them deliberately, with someone to read the PRs, or not at all.
 version: 2

@@ -17,6 +17,11 @@ Then('the first row of today says that I saved the page, which is {string}', asy
   await expect(first).toContainText(state)
 })
 
+Then('every tab in Activity is whole in a window {int} wide', async ({ page }, width: number) => {
+  await page.setViewportSize({ width, height: 700 })
+  for (const tab of await activity(page).getByRole('tab').all()) await expect(tab).toBeInViewport({ ratio: 1 })
+})
+
 When('I choose the kind {string} in Activity', async ({ page }, kind: string) => {
   await activity(page).getByRole('combobox', { name: 'Kind', exact: true }).selectOption({ label: kind })
 })

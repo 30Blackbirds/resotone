@@ -1,0 +1,38 @@
+{
+  "name": "@resotone/client",
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "Reads pages from a Resotone installation, and shows drafts beside the editor.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/30Blackbirds/resotone.git",
+    "directory": "packages/client"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "workerd": "./dist/index.js",
+      "edge-light": "./dist/index.js",
+      "browser": "./dist/server-only.js",
+      "default": "./dist/index.js"
+    },
+    "./bridge": {
+      "types": "./dist/bridge.d.ts",
+      "default": "./dist/bridge.js"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  }
+}

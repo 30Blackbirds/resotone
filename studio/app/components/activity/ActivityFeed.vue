@@ -1,25 +1,23 @@
 <script setup lang="ts">
 // Who changed what, newest first and by day (US-R340, US-R342, US-R346). It is
-// told where the rows come from, what they can be filtered by and where each
-// leads, and knows nothing of a project or an organisation. A row leads
-// nowhere, and is text, when `placeOf` has no place for it; a place without an
-// address is a function that goes there.
+// told where the rows come from, what narrows them and where each leads, and
+// knows nothing of a project or an organisation. A row leads nowhere, and is
+// text, when `placeOf` has no place for it; a place without an address is a
+// function that goes there.
 import { downloadBlob } from '@grundtone/utils'
-import { GTAlert, GTAvatar, GTButton, GTIcon, GTSelect, GTSkeleton, useToast } from '@grundtone/vue'
+import { GTAlert, GTAvatar, GTButton, GTIcon, GTSkeleton, useToast } from '@grundtone/vue'
 import type { RouteLocationRaw } from 'vue-router'
 import ActivitySentence from '~/components/activity/ActivitySentence.vue'
 import EditorStatusLamp from '~/components/editor/StatusLamp.vue'
-import { daysOf, timeOf, type ActivityEntry, type ActivityPage, type ActivityQuery } from '~/utils/activity/entries'
+import { daysOf, timeOf, type ActivityEntry, type ActivityFilter, type ActivityPage, type ActivityQuery } from '~/utils/activity/entries'
 import { initials } from '~/utils/editor/comments'
 import { rowSchedule } from '~/utils/editor/status'
-import type { Member } from '~/utils/editor/types'
 import { errorText } from '~/utils/errorText'
 
 const props = defineProps<{
   load: (query: ActivityQuery) => Promise<ActivityPage>
-  kinds: { value: string; label: string }[]
-  /** Nobody leaves the menu of members out. */
-  members: Member[]
+  /** What is chosen in ActivityFilters. */
+  filter: ActivityFilter
   /** The time zone the days and the times are in. */
   zone: string
   placeOf: (e: ActivityEntry) => RouteLocationRaw | (() => void) | undefined
@@ -30,8 +28,6 @@ const props = defineProps<{
   /** The level of the days' headings: one under the heading over the feed. */
   headingLevel?: 2 | 3
 }>()
-/** What is chosen, for whoever shows the feed in more than one place. */
-const filter = defineModel<{ member: string; kind: string }>('filter', { default: () => ({ member: '', kind: '' }) })
 
 const { t, locale } = useT()
 const page = ref<ActivityPage | null>(null)
@@ -40,7 +36,7 @@ const failed = ref<'' | 'first' | 'older'>('')
 const announced = ref('')
 const end = useTemplateRef<HTMLElement>('end')
 
-const chosen = (): ActivityQuery => ({ member: (props.members.length && filter.value.member) || undefined, kind: filter.value.kind || undefined })
+const chosen = (): ActivityQuery => ({ member: props.filter.member || undefined, kind: props.filter.kind || undefined })
 
 let latest = 0
 async function read(cursor?: string) {
@@ -64,13 +60,7 @@ async function read(cursor?: string) {
   }
 }
 onMounted(() => read())
-// Not in choose(): the owner of the filter hands the new one back first.
-watch(filter, () => read())
-
-function choose(by: 'member' | 'kind', value: string) {
-  filter.value = { ...filter.value, [by]: value }
-  track('activity.filtered', { by })
-}
+watch(() => props.filter, () => read())
 
 const toast = useToast()
 const exporting = ref(false)
@@ -85,8 +75,6 @@ async function runExport() {
   }
 }
 
-const memberOptions = computed(() => [{ value: '', label: t('All members') }, ...props.members.map((m) => ({ value: m.id, label: m.name }))])
-const kindOptions = computed(() => [{ value: '', label: t('All kinds') }, ...props.kinds])
 const days = computed(() =>
   daysOf(t, locale.value, page.value?.entries ?? [], props.zone).map((d) => ({
     ...d,
@@ -106,10 +94,6 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
 
 <template>
   <div class="af">
-    <div class="af__filters">
-      <GTSelect v-if="members.length" :model-value="filter.member" size="sm" placeholder="" :aria-label="t('Member')" :options="memberOptions" @update:model-value="(v: string) => choose('member', v)" />
-      <GTSelect :model-value="filter.kind" size="sm" placeholder="" :aria-label="t('Kind')" :options="kindOptions" @update:model-value="(v: string) => choose('kind', v)" />
-    </div>
     <p class="rz-visually-hidden" role="status">{{ busy ? t('Loading…') : announced }}</p>
     <GTAlert v-if="failed === 'first'" variant="error" role="alert">
       {{ t('Could not load activity') }}
@@ -126,7 +110,7 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
           <ul class="af__rows">
             <li v-for="{ e, to, go, time } in d.rows" :key="e.id" class="af__row" :class="{ 'af__row--link': to || go }">
               <span v-if="e.action === 'webhook.failed'" class="af__alert"><GTIcon name="alert-triangle" size="sm" /></span>
-              <GTAvatar v-else class="rz-initials" :class="{ 'rz-initials--unknown': !e.actor.person && e.actor.type !== 'system' }" :initials="initials(e.actor.person?.name ?? '')" size="xs" decorative />
+              <GTAvatar v-else class="rz-initials" :unknown="!e.actor.person && e.actor.type !== 'system'" :initials="initials(e.actor.person?.name ?? '')" size="xs" decorative />
               <NuxtLink v-if="to" :to="to" class="af__said" @click="opened(e)"><ActivitySentence :entry="e" /></NuxtLink>
               <button v-else-if="go" type="button" class="af__said" @click="opened(e), go()"><ActivitySentence :entry="e" /></button>
               <span v-else class="af__said"><ActivitySentence :entry="e" /></span>
@@ -151,8 +135,6 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
 
 <style scoped>
 .af { container-type: inline-size; font-size: 14px; line-height: 21px; }
-.af__filters { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
-.af__filters > * { min-width: 0; }
 .af__box { border: 1px solid var(--rz-border-strong); border-radius: 6px; background: var(--rz-surface); overflow: hidden; }
 .af__day { margin: 0; padding: 0 16px; background: var(--rz-bg-subtle); border-bottom: 1px solid var(--rz-border); font: 400 12px/32px var(--rz-font); color: var(--rz-text-muted); }
 .af__rows { list-style: none; margin: 0; padding: 0; }
@@ -177,6 +159,5 @@ button.af__said { cursor: pointer; }
   .af__row { grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding-inline: 12px; }
   .af__time { grid-area: 1 / 3; }
   .af__status { grid-area: 2 / 2; }
-  .af__filters > * { flex: 1; }
 }
 </style>

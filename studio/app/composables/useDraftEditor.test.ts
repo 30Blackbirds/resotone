@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
 import type { DraftApi } from './useDraftEditor'
 import type { EditorDocument } from '~/utils/editor/types'
-import { setText } from '~/utils/visualEditing'
+import { setAt } from '~/utils/editor/componentTree'
 import { album, text } from '../../test/fake'
 import { t } from '~/test/nuxt'
 
@@ -48,8 +48,7 @@ describe('useDraftEditor', () => {
     await ed.load()
     expect(ed.dirty.value).toBe(false)
 
-    // Text typed on the page, as pages/[type]/[id].vue applies it.
-    const next = setText(ed.current.value.body, nestedText, text(1), 'da')!
+    const next = setAt(ed.current.value.body, `${nestedText}.da`, text(1))
     ed.setBody(next)
     expect(ed.dirty.value).toBe(true)
     expect(ed.doc.value?.body).toEqual(nested.body) // the saved page is not changed

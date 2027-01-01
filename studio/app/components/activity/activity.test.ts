@@ -4,7 +4,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { GTBarChart } from '@grundtone/vue'
+import { activity } from '~/test/activity'
 import { plugins, resetNuxt, route, stubNuxt, track } from '~/test/nuxt'
+import type { ActivityPage, ActivityQuery } from '~/utils/activity/entries'
 import type { ActivitySummary } from '~/utils/activity/project'
 import type { Mention, TreeItem, Waiting } from '~/utils/editor/types'
 import { album, band, person, text } from '../../../test/fake'
@@ -18,10 +20,13 @@ const mentions = vi.fn<() => Promise<Mention[]>>()
 const waiting = vi.fn<() => Promise<Waiting>>()
 const tree = vi.fn<(f: object) => Promise<Partial<TreeItem>[]>>()
 const activitySummary = vi.fn<() => Promise<ActivitySummary>>()
+const activityPage = vi.fn(async (_: ActivityQuery): Promise<ActivityPage> => ({ entries: [activity()], nextCursor: null, timeZone: 'UTC', daysKept: 90 }))
+const members = vi.fn(async () => [{ id: 'u1', name: person(0).name }])
 const runWebhook = vi.fn(async (_id: string) => {})
 const retryWebhook = vi.fn(async (_id: string) => {})
-vi.stubGlobal('useResonans', () => ({ runWebhook, retryWebhook, editor: { mentions, waiting, tree, activitySummary } }))
+vi.stubGlobal('useResonans', () => ({ runWebhook, retryWebhook, timeZone: async () => 'UTC', editor: { mentions, waiting, tree, activitySummary, activity: activityPage, members } }))
 const MentionList = (await import('./MentionList.vue')).default
+const ProjectHappened = (await import('./ProjectHappened.vue')).default
 const ProjectPulse = (await import('./ProjectPulse.vue')).default
 const WaitingList = (await import('./WaitingList.vue')).default
 
@@ -63,6 +68,29 @@ it('says when no one has mentioned me, and when they could not be read (US-R128 
   expect((await show(MentionList)).text()).toBe('No one has mentioned you yet')
   mentions.mockRejectedValueOnce(new Error('down'))
   expect((await show(MentionList)).get('[role="alert"]').text()).toContain('Could not load the mentions')
+})
+
+it('has menus for the rows of everyone, one for my own and none for Mentions (US-R342)', async () => {
+  activitySummary.mockRejectedValue(new Error('down'))
+  const w = mount(ProjectHappened, { attachTo: document.body, props: { canExport: false }, global: { plugins: [plugins], stubs: { NuxtLink: Link, WaitingList: true, ProjectPulse: true } } })
+  await flushPromises()
+  const menus = () => w.findAll('select').map((s) => s.attributes('aria-label'))
+  const open = async (i: number) => {
+    await w.findAll('[role="tab"]')[i]!.trigger('click')
+    await flushPromises()
+  }
+  expect(menus()).toEqual(['Member', 'Kind'])
+  await w.get('select[aria-label="Member"]').setValue('u1')
+  await w.get('select[aria-label="Kind"]').setValue('pages')
+  await flushPromises()
+  expect(activityPage).toHaveBeenLastCalledWith({ member: 'u1', kind: 'pages', cursor: undefined, scope: 'everyone' })
+  await open(1)
+  expect(menus()).toEqual(['Kind'])
+  expect(activityPage).toHaveBeenLastCalledWith({ member: undefined, kind: 'pages', cursor: undefined, scope: 'mine' })
+  await open(2)
+  expect(menus()).toEqual([])
+  await open(0)
+  expect(activityPage).toHaveBeenLastCalledWith({ member: 'u1', kind: 'pages', cursor: undefined, scope: 'everyone' })
 })
 
 describe('Waiting (US-R344)', () => {

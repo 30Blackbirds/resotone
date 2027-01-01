@@ -14,6 +14,9 @@ PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 
+The npm packages in packages/ are not under that licence. They are under the MIT
+licence in packages/LICENSE.
+
 ---
 
 Resonans is published by 30blackbirds, the trading name of Asp Productions ApS

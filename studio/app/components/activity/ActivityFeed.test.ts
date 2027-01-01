@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { activity } from '~/test/activity'
 import { plugins, resetNuxt, stubNuxt, track } from '~/test/nuxt'
-import type { ActivityEntry, ActivityPage, ActivityQuery } from '~/utils/activity/entries'
+import type { ActivityEntry, ActivityFilter, ActivityPage, ActivityQuery } from '~/utils/activity/entries'
 import { album, band, person } from '../../../test/fake'
 
 const toast = vi.hoisted(() => ({ error: vi.fn() }))
@@ -24,8 +24,7 @@ async function show(props: Record<string, unknown> = {}) {
     attachTo: document.body,
     props: {
       load,
-      kinds: [{ value: 'pages', label: 'Pages' }, { value: 'media', label: 'Media' }],
-      members: [{ id: 'u1', name: person(0).name }],
+      filter: { member: '', kind: '' },
       zone: 'Europe/Copenhagen',
       placeOf: (e: ActivityEntry) => (e.target.exists ? `/${e.target.id}` : undefined),
       note: 'Each page keeps its full history',
@@ -38,6 +37,10 @@ async function show(props: Record<string, unknown> = {}) {
 }
 type Shown = Awaited<ReturnType<typeof show>>
 const rows = (w: Shown) => w.findAll('li').map((r) => r.text().replaceAll(/\s+/g, ' '))
+const narrow = async (w: Shown, filter: ActivityFilter) => {
+  await w.setProps({ filter })
+  await flushPromises()
+}
 const press = async (w: Shown, name: string) => {
   await w.findAll('button').find((b) => b.text() === name)!.trigger('click')
   await flushPromises()
@@ -112,22 +115,10 @@ it('leads to what the row is about, and is text when there is nothing to open (U
 it('narrows by member and by kind, one or both, and says when nothing is left (US-R342 AC-2 to AC-4)', async () => {
   const w = await show()
   expect(load).toHaveBeenLastCalledWith({ member: undefined, kind: undefined, cursor: undefined })
-  const select = (name: string) => w.get<HTMLSelectElement>(`select[aria-label="${name}"]`)
-  expect(select('Kind').findAll('option').map((o) => o.text())).toEqual(['All kinds', 'Pages', 'Media'])
-  await select('Member').setValue('u1')
   load.mockResolvedValue(answer([]))
-  await select('Kind').setValue('media')
-  await flushPromises()
+  await narrow(w, { member: 'u1', kind: 'media' })
   expect(load).toHaveBeenLastCalledWith({ member: 'u1', kind: 'media', cursor: undefined })
   expect(w.text()).toContain('Nothing here')
-  expect(track).toHaveBeenCalledWith('activity.filtered', { by: 'kind' })
-  expect(w.emitted('update:filter')!.at(-1)).toEqual([{ member: 'u1', kind: 'media' }])
-})
-
-it('has no menu of members without any, and then asks for none', async () => {
-  const w = await show({ members: [], filter: { member: 'u1', kind: 'pages' } })
-  expect(w.find('select[aria-label="Member"]').exists()).toBe(false)
-  expect(load).toHaveBeenLastCalledWith({ member: undefined, kind: 'pages', cursor: undefined })
 })
 
 it('adds older rows under those that are there, until there are no more (US-R346)', async () => {
@@ -207,10 +198,9 @@ it('leaves out a slow answer to an older question', async () => {
   const w = await show()
   let slow = (_: ActivityPage) => {}
   load.mockReturnValueOnce(new Promise((r) => (slow = r)))
-  await w.get('select[aria-label="Kind"]').setValue('media')
+  await narrow(w, { member: '', kind: 'media' })
   load.mockResolvedValue(answer([activity('document.created')]))
-  await w.get('select[aria-label="Kind"]').setValue('pages')
-  await flushPromises()
+  await narrow(w, { member: '', kind: 'pages' })
   slow(answer([]))
   await flushPromises()
   expect(rows(w)).toHaveLength(1)
@@ -220,8 +210,8 @@ it('has "?" in a dashed circle for somebody who is not known, and for nobody els
   load.mockResolvedValue(answer([activity('invitation.declined', { actor: { type: 'person', person: null }, target: { type: 'invitation', title: '' } }), activity()]))
   const [unknown, known] = (await show()).findAll('.gt-avatar')
   expect(unknown!.text()).toBe('?')
-  expect(unknown!.classes()).toContain('rz-initials--unknown')
-  expect(known!.classes()).not.toContain('rz-initials--unknown')
+  expect(unknown!.classes()).toContain('gt-avatar--unknown')
+  expect(known!.classes()).not.toContain('gt-avatar--unknown')
 })
 
 it('goes to a place that has no address with a button', async () => {

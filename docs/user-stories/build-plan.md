@@ -62,12 +62,12 @@ Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R
 Built.
 
 ## M12 — resotone 12: Getting started and client packages
-Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5, with plain `fetch`; here its code uses the packages.
-Stories (4): US-R302, US-R305, US-R370, US-R371. US-R302 is built in M5 but for the packages and **Moving from Storyblok**, which is US-R305 and needs the import of M13. US-R370 and US-R371 also take US-R374's criterion that the published site has no preview or bridge code.
+Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5; here its code uses the packages, and a new site of each framework is checked every night.
+Stories (3): US-R302, US-R370, US-R371. US-R302 is built in M5, and its packages here. US-R370 and US-R371 are built, with the bridge package here. They also take US-R374's criterion that the published site has no preview or bridge code.
 
 ## M13 — resotone 13: Import from Storyblok
 Depends on: 3, 4, 9. API or pulled files; report and resume. Which components may go inside text (US-R224) is settled before this one.
-Stories (10): US-R350, US-R351, US-R352, US-R353, US-R354, US-R355, US-R356, US-R357, US-R358, US-R359.
+Stories (11): US-R305, US-R350, US-R351, US-R352, US-R353, US-R354, US-R355, US-R356, US-R357, US-R358, US-R359. US-R305 is **Moving from Storyblok** in Getting started, which opens the import.
 
 ## Clarifications per batch
 Each batch file ends with its own list. Counts: batch 1 has OQ-1–28 and C-1–24; batch 2 has C1–C69; batch 3 has 71 items; batch 4 has 59 grouped points. `platform-standards.md` adds its own.

@@ -82,7 +82,7 @@ const NAMES = new Set(['Bandcamp', 'Vimeo', 'Tidal', 'Qobuz', 'Escape', 'Enter',
 const STORED = new Set([
   'app/utils/fieldLayout.ts: Content',
   'app/utils/fieldLayout.ts: Settings',
-  ...['Set up this ', 'Set up this site to read content from Resotone.', 'Work in the current site', 'Create a '].map((s) => `app/utils/gettingStarted.ts: ${s}`),
+  ...['Set up this ', 'Set up this site to read content from Resotone.', 'Work in the current site', 'Create a ', 'The guide to ', 'There is no Resotone package for this, only HTTP. This'].map((s) => `app/utils/gettingStarted.ts: ${s}`),
 ])
 /** Calls that write to a log or a metric, or throw for a developer. */
 const NOT_SHOWN = /^(console\.\w+|track|Error|TypeError|createError|definePageMeta)$/

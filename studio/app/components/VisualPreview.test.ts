@@ -124,6 +124,16 @@ describe('"Edit text on the page"', () => {
     expect(w.text()).toContain(HINT)
   })
 
+  it('is off with the old bridge, and says that the site needs the newer one (US-R371 AC-3)', async () => {
+    await open()
+    await say({ v: 1, type: 'ready' })
+    expect(w.text()).toContain('Connected')
+    expect(box().disabled).toBe(true)
+    expect(w.text()).toContain('The site needs the newer bridge for this')
+    expect(w.text()).not.toContain(HINT)
+    expect(track).toHaveBeenCalledWith('bridge.connected', { version: 1 })
+  })
+
   it('cannot be switched on by a Viewer (AC-6)', async () => {
     await open({ canEdit: false })
     await ready('select', 'inline')
@@ -339,6 +349,61 @@ describe('no address (US-R311 AC-8, US-R367 AC-5)', () => {
     await w.setProps({ preview: null } as never)
     expect(w.text()).toContain('Generic preview')
     expect(w.text()).not.toContain('No preview address is set')
+  })
+})
+
+describe('a site without a bridge (US-R370 AC-7)', () => {
+  const NO_BRIDGE = 'The site has no bridge, click selection is off'
+  async function wait(ms: number) {
+    await vi.advanceTimersByTimeAsync(ms)
+    await flushPromises()
+  }
+  async function drawn() {
+    vi.useFakeTimers()
+    await open()
+    await w.get('iframe').trigger('load')
+  }
+
+  it('is said once it has had 10 seconds, and taken back when the bridge answers later', async () => {
+    await drawn()
+    await wait(9000)
+    expect(w.text()).toContain('Waiting for preview…')
+    await wait(1000)
+    expect(w.text()).toContain(NO_BRIDGE)
+    expect(w.text()).not.toContain('Waiting for preview…')
+    expect(track.mock.calls).toEqual([['bridge.missing']])
+    await ready('select')
+    expect(w.text()).not.toContain(NO_BRIDGE)
+    expect(w.text()).toContain('Connected')
+    expect(track).toHaveBeenLastCalledWith('bridge.connected', { version: 2 })
+  })
+
+  it('is not said while the page is still loading', async () => {
+    vi.useFakeTimers()
+    await open()
+    await wait(20_000)
+    expect(w.text()).toContain('Waiting for preview…')
+    await w.get('iframe').trigger('load')
+    expect(w.text()).toContain(NO_BRIDGE)
+  })
+
+  it('is asked again after Reload', async () => {
+    await drawn()
+    await wait(10_000)
+    await w.get('button[aria-label="Reload"]').trigger('click')
+    await wait(0)
+    expect(w.text()).toContain('Waiting for preview…')
+  })
+
+  it('is not said of a site that does not answer, nor of the generic preview', async () => {
+    asked.mockRejectedValue(new TypeError('Failed to fetch'))
+    await drawn()
+    await wait(20_000)
+    expect(w.text()).not.toContain(NO_BRIDGE)
+    w.unmount()
+    await open({ site: false })
+    await wait(20_000)
+    expect(w.text()).not.toContain(NO_BRIDGE)
   })
 })
 

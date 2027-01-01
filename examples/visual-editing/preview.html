@@ -1,0 +1,12 @@
+<!-- Only in a preview, after the page: a visitor gets none of this. -->
+<script src="__BRIDGE__"></script>
+<script>
+  if (window.ResotoneBridge) {
+    mark = function (element, what) {
+      var attrs = ResotoneBridge.attrs(what)
+      for (var name in attrs) element.setAttribute(name, attrs[name])
+    }
+    render(initial)
+    ResotoneBridge.init({ studioOrigin: __STUDIO_ORIGIN__, onUpdate: render })
+  }
+</script>

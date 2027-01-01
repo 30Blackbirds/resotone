@@ -131,7 +131,8 @@ func TestDeliveryKeyNeverReadsAnotherProject(t *testing.T) {
 				}
 			}
 		}
-		if rec := get(k.h, "/delivery/v1/preview/post/wip?token="+previewToken(tenantB, "wip"), key, ""); rec.Code != http.StatusForbidden {
+		// Without a code: here the key is what does not read the draft.
+		if rec := get(k.h, "/delivery/v1/preview/post/wip?token="+previewToken(tenantB, "wip"), key, ""); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), `"code"`) {
 			t.Errorf("%s key, B's preview token = %d", access, rec.Code)
 		}
 	}

@@ -126,7 +126,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 |---|---|---|---|---|
 | Management (the editor API) | `/api/v1/...` | Studio, scripts, MCP | A Resotone account's session or an OIDC JWT (and API keys `rsk_...`); role from Resotone's own memberships | The `X-Resotone-Project` header, checked against the person's memberships; without it the token's claim. An API key belongs to one project |
 | Delivery | `/delivery/v1/...` | Sites, server to server | A read-only delivery key of the project (`rk_pub_...`, `rk_prv_...`) | The key itself |
-| Other | `/healthz`, `/readyz`, `/docs/v1/`, `/bridge/v1/resotone-bridge.js`, `/_assets/{key}` | Probes, readers, sites | none | n/a |
+| Other | `/healthz`, `/readyz`, `/docs/v1/`, `/bridge/v1/resotone-bridge.js`, `/bridge/v2/resotone-bridge.js`, `/_assets/{key}` | Probes, readers, sites | none | n/a |
 
 The delivery API is read-only and serves published documents. A preview key also gets a document as it was last saved, with `?draft=true`; and `/delivery/v1/preview/{type}/{slug}` serves a draft to a signed preview token. Delivery must never be called from a browser (`openapi.yaml` description).
 
@@ -134,7 +134,7 @@ The delivery API is read-only and serves published documents. A preview key also
 - Every error body is JSON: `{"error": "<plain English message>"}`, and on newer endpoints a stable `code` beside it.
 - Status codes (Measured, see `internal/httpapi/`, `internal/orgs/http.go`, `internal/accounts/errors.go`, `internal/delivery/delivery.go`):
   - 400 invalid input, invalid slug, invalid JSON, invalid query (a filter is never ignored: a bad field, operator or value is a 400 that names the problem; `docs/api/delivery-query.md`).
-  - 401 no or invalid token (editor API); 401 invalid or expired preview token.
+  - 401 no or invalid token (editor API); 401 invalid or expired preview token. A refused preview token has the code `invalid_preview_token`, so a site can tell it from a refused key.
   - 403 role too low, no role, disabled user, unknown tenant scope.
   - 404 not found. Across projects always 404, never 403 or 409, so a caller cannot learn that an id exists elsewhere (`openapi.yaml`).
   - 409 conflict. A deleted document or asset is 409, not 404 ("in the bin" differs from "never existed"). 409 also for a version conflict: "document changed since that version; read it again" (`content.ErrVersionConflict`, optimistic concurrency on the version).
@@ -152,8 +152,14 @@ The delivery API is read-only and serves published documents. A preview key also
 
 **Rule: rate limits.** The sign-in routes, the management API and the delivery API are rate limited. A request over a limit answers 429 with `Retry-After`. The operator sets the limits. On the delivery API only wrong keys count, per source address and API process; a right key always gets in. An account is never locked for good.
 
+**Rule: the client package.** `@resotone/client` (`packages/client`, guide in `docs/client.md`) is how a site's server reads the delivery API, and `@resotone/client/bridge` is what its preview page runs in the browser. Keys exist only in the first, which does not load in a browser. Its types are compared with `openapi.yaml` and with answers from the real server in CI, so a change to the delivery API's shape changes the package in the same pull request.
+
+**Rule: the Nuxt module.** `@resotone/nuxt` (`packages/nuxt`, guide in `docs/nuxt.md`) is how a Nuxt site does the same. The client's code is compiled into it from `packages/client/src`, so there is one source. Its public parts are `useResotonePage`, `resotoneAttrs` and the option `resotone.types`, the content types a visitor may read. A draft is never stored, and no answer holds a key or an address of the installation but the bridge script's.
+
+**Rule: publishing the packages.** After a release, a package that differs from the newest version on npm is handed over to npm with the server's version, when the repository variable `NPM_PUBLISH` is `true`. npm keeps it until a person approves it with two-factor. There is no npm token. Both packages are MIT, so a site that uses them can have any licence; the rest of Resotone stays AGPL-3.0 ([how](../npm-packages.md)).
+
 **Rule: versioning.**
-- The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v1`. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
+- The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v2`. The bridge's v1 is served as long as sites use it. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
 - The software is versioned by semantic-release from conventional commits (`release.config.*`, `CHANGELOG.md`). A breaking change needs a `BREAKING CHANGES` footer; an operator action needs an `ACTION REQUIRED:` footer (`CONTRIBUTING.md`, `scripts/release_notes_guard.mjs`).
 - Content routes keep their v1 paths; the project comes from the `X-Resotone-Project` header (management) or from the delivery key (delivery). Routes about one organisation or project name it in the path (`/api/v1/organisations/{orgId}`, `/api/v1/projects/{projectId}`).
 
@@ -300,6 +306,8 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 | Unit | Go `*_test.go` files beside the code, run with `go test -race ./...`, using in-memory stores (`internal/content/memory.go`, `internal/users/memory_test.go`, `internal/media/memory.go`). Studio: Vitest + jsdom, `*.test.ts` files in `app`, `server`, `test` and `e2e` (`studio/vitest.config.ts`). | CI job `Lint + Test` (Go), `Studio typecheck + build` (Studio, `pnpm test`) |
 | Integration | Go tests with `//go:build integration` against a real Postgres, in the packages listed in `coverage-floors-integration.json`. Each cell gets its own database from `internal/testpg/testpg.go`, cluster from `RESONANS_TEST_DB_URL`. | CI job `Tenant isolation`; `go test -tags=integration -count=1 ...` |
 | API | Go tests that call the HTTP handlers (`internal/httpapi/*_test.go`, `internal/delivery/*_test.go`, `internal/app/routes_test.go`) and the contract tests in `internal/apidocs` (route drift, OpenAPI validity, delivery response shapes). | `Lint + Test` |
+| Packages | `packages/`: Vitest unit tests beside the code (`pnpm test`), and each packed package installed in a site of its own and used against the real server and Postgres (`pnpm test:packed`), for Nuxt also in Chromium. They prove criteria marked Unit and Integration. | CI job `Packages` |
+| Starter sites | `packages/starters/`: the site of each framework that Getting started shows, made with its commands, files and newest versions, built for production and used against the real server, in Chromium where it takes a browser (`pnpm test:starters`). They prove criteria marked Integration, every night. | `starter-sites.yml`, every night and by hand |
 | E2E | Playwright with playwright-bdd: `studio/e2e/features/**/*.feature`, run with `pnpm e2e` in `studio/` against the stack `scripts/e2e-stack.sh` starts. | CI job `E2E (Playwright)` |
 
 **Rule: E2E (decided 2026-12-21, changed 2026-12-23).**
@@ -322,9 +330,9 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 - Coverage floors are per package, not a total (`coverage-floors.json`, `scripts/coverage_gate.py`, CI step `Coverage gate`). Each floor is the measured value rounded down; a new package without a floor fails; a floor of 0 is a decision written down, not a gap (the file explains each zero: `persistence`, `cmd/resotone`, `observability`, `apidocs`, `migrations`, `deploycheck`, `docs/api`).
 - Integration floors are separate (`coverage-floors-integration.json`, step `Integration coverage gate`). The two files hold the current numbers.
 - A story that changes a package must not lower its floor, and should raise the floor when it raises coverage (a ratchet by hand).
-- Studio has a coverage command (`pnpm test:coverage`, Vitest v8, lcov for SonarQube) but no floor.
+- Studio and `packages/` have a coverage command (`pnpm test:coverage`, Vitest v8, lcov for SonarQube) but no floor.
 
-**Other gates (measured, `.github/workflows/ci-go.yml`, `ci-studio.yml`).** `gofumpt`, `golangci-lint`, `gosec` (with a check that it scanned something), `govulncheck`, `go mod tidy` verified, `go test -race`, gitleaks, secret-hygiene, commitlint (conventional commits, header at most 100 characters), actionlint, release-notes guard, CLA check, Sonar (`sonar.yml`, `sonar-project.properties`). Studio: frozen lockfile install, typecheck, unit tests, build, and a check that the build produced an artefact.
+**Other gates (measured, `.github/workflows/ci-go.yml`, `ci-studio.yml`).** `gofumpt`, `golangci-lint`, `gosec` (with a check that it scanned something), `govulncheck`, `go mod tidy` verified, `go test -race`, gitleaks, secret-hygiene, commitlint (conventional commits, header at most 100 characters), actionlint, release-notes guard, CLA check, Sonar (`sonar.yml`, `sonar-project.properties`). Studio: frozen lockfile install, typecheck, unit tests, build, and a check that the build produced an artefact. Packages (`ci-packages.yml`): frozen lockfile install, typecheck, unit tests, a dry run of publishing to npm, and the packed package against the real server. Every night, and not on a pull request: the full browser set (`ci-e2e.yml`) and the starter sites (`starter-sites.yml`). A night that does not pass opens an issue (`report-night.yml`).
 
 ---
 

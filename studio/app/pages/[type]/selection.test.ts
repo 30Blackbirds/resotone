@@ -14,6 +14,7 @@ const history = vi.fn(async () => [] as unknown[])
 const comments = vi.fn(async () => [] as unknown[])
 let problems: Problem[] = []
 const saveDraft = vi.fn()
+const previewEnvelope = vi.fn(async (): Promise<Record<string, unknown>> => ({}))
 const publish = vi.fn()
 vi.stubGlobal('useWorkspace', () => ({ role, me: ref({ person: { id: 'u1' } }), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
@@ -25,7 +26,7 @@ vi.stubGlobal('useResonans', () => ({
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),
   previewAddresses: async () => null, homePage: async () => null,
-  previewEnvelope: async () => ({}),
+  previewEnvelope,
   documentProblems: async () => problems,
   editor: { members: async () => [], comments, history, draft: async () => pageDocument(), saveDraft, publish, tree: async () => [] },
 }))
@@ -41,7 +42,7 @@ const EditorPublishMenu = (await import('~/components/editor/PublishMenu.vue')).
 const none = defineComponent({ render: () => null })
 const Preview = defineComponent({
   name: 'VisualPreview',
-  props: ['selected', 'selectedKey', 'canEdit', 'fullscreen', 'locale'],
+  props: ['envelope', 'selected', 'selectedKey', 'canEdit', 'fullscreen', 'locale'],
   emits: ['select', 'selectKey', 'text', 'update:fullscreen'],
   render: () => null,
 })
@@ -124,6 +125,34 @@ it('shows what is typed on the page in the panel, as one undo step (US-R114)', a
   expect(headline()).toBe(text(2))
   await click('Undo')
   expect(headline()).toBe(band(0).name)
+})
+
+describe('what the page gets while somebody types on it (US-R371 AC-8)', () => {
+  const wait = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms)
+    await flushPromises()
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    previewEnvelope.mockReset().mockResolvedValue({})
+  })
+
+  it.each([['taken', 'components.0.headline'], ['refused', 'data.title']])('is nothing from before the text, and always something after it (%s)', async (_, path) => {
+    vi.useFakeTimers()
+    let answer: (e: Record<string, unknown>) => void = () => {}
+    previewEnvelope.mockImplementation(() => new Promise((r) => (answer = r)))
+    await open()
+    await wait(300)
+    const old = answer
+    preview().vm.$emit('text', path, text(1))
+    old({ from: 'before' })
+    await wait(0)
+    expect(preview().props('envelope')).toBeNull()
+    await wait(300)
+    answer({ from: 'after' })
+    await wait(0)
+    expect(preview().props('envelope')).toEqual({ from: 'after' })
+  })
 })
 
 it('shows Pages or Layers, or neither (US-R110 AC-6)', async () => {

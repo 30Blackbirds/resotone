@@ -15,3 +15,4 @@ Feature: Filter the activity
     When I choose the kind "Pages" in Activity
     And I press the tab "Mine"
     Then the first row of today says that I saved the page, which is "Changed"
+    And every tab in Activity is whole in a window 320 wide

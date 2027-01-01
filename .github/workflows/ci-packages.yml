@@ -1,0 +1,93 @@
+# The npm packages for sites (packages/): typecheck, unit tests, and each package
+# packed, installed from the file in a site of its own and used against the real
+# server. Nothing is published here, and the job reads no secret. semantic-release.yml publishes;
+# the dry run here does the same up to that point.
+name: CI (Packages)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# No `paths:` filter, for the reason ci-studio.yml gives: a required check that
+# is never produced blocks a pull request forever. The delivery API and the
+# bridge are outside packages/ too, and a change to them must run this.
+
+permissions:
+  contents: read
+
+# A newer push to a pull request stops the older run. On main each commit keeps
+# its own, as the release of its packages waits for it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages
+    # The same Postgres as the `Tenant isolation` job (same tag and digest).
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The oldest version the packages promise (`engines`). sonar.yml runs
+          # the unit tests on 24.
+          node-version: '22'
+
+      # corepack reads `packageManager` from packages/package.json.
+      - name: Enable corepack (pnpm pinned by packageManager)
+        run: corepack enable
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: What stops a package from being published (self-test)
+        run: node --test ../scripts/npm-packages.test.mjs
+
+      - name: Publish to npm, as a dry run
+        run: node ../scripts/npm-packages.mjs dry-run
+
+      # For the preview page of the Nuxt site. `--only-shell` leaves out the
+      # browser with a window, which no test uses.
+      - name: Install Chromium
+        run: pnpm exec playwright-core install --with-deps --only-shell chromium
+
+      - name: The packed packages against the real server
+        env:
+          GOTOOLCHAIN: local
+          RESONANS_TEST_DB_URL: postgres://ci:ci@localhost:5432/ci?sslmode=disable
+        run: pnpm test:packed

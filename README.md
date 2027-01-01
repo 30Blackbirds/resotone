@@ -117,6 +117,10 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   choose on the page or in a tree, draft, preview, publish, history, rollback and a bin; a
   REST editor API and a read-only delivery API for your own front-ends, with locales, ETags
   and preview. OpenAPI reference at `/docs/v1/`.
+- **A client for sites.** [`@resotone/client`](docs/client.md) reads pages and drafts with types
+  and no dependencies, in any JavaScript framework. For Nuxt, [`@resotone/nuxt`](docs/nuxt.md)
+  also makes the routes and the preview page. **Getting started** in Studio shows the files of a
+  site in Nuxt, Next.js, Astro and SvelteKit that uses them.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
 - **Its own accounts, with optional OpenID Connect single sign-on**, six roles and a
@@ -1798,7 +1802,10 @@ every route above. The delivery API's responses carry schemas, and a test checks
 handlers' responses against them; the editor API's response bodies are not described yet.
 
 **Unauthenticated** — `/healthz`, `/readyz`, the API reference under `/docs/v1/`, the
-visual-editing script at `/bridge/v1/resotone-bridge.js`, and `/_assets/{key}` when
+visual-editing script at `/bridge/v2/resotone-bridge.js` (how a site uses it:
+[with the client](docs/client.md#the-preview-page), [in Nuxt](docs/nuxt.md#the-preview-page), or
+[by itself](examples/visual-editing/README.md); v1 is still served to sites
+that use it), and `/_assets/{key}` when
 Resotone serves asset bytes itself.
 
 ### Folders and addresses
@@ -1820,7 +1827,8 @@ made from it, and the `slug` of a page in it is the whole address: `releases/mid
 
 **What your site must do.** Its route for a page must take several parts: `[...slug]` in
 Nuxt and Next.js, not `[slug]`. A client that follows redirects, as `fetch` does, gets the page
-from its old address, with its new `slug`. Send the visitor on when the two differ:
+from its old address, with its new `slug`. Send the visitor on when the two differ, with a
+permanent redirect and `Cache-Control: no-cache`, as the page can move back:
 
 ```js
 const res = await fetch(`${RESOTONE_URL}/delivery/v1/page/${slug}`, {
@@ -1828,8 +1836,11 @@ const res = await fetch(`${RESOTONE_URL}/delivery/v1/page/${slug}`, {
 })
 if (res.status === 404) return notFound()
 const page = await res.json()
-if (page.slug !== slug) return redirect(302, `/${page.slug}`)
+if (page.slug !== slug) return redirect(301, `/${encodeURI(page.slug)}`, { 'Cache-Control': 'no-cache' })
 ```
+
+[`@resotone/client`](docs/client.md) does this reading for you, and keeps `page.slug` for the
+redirect. In a Nuxt site [`@resotone/nuxt`](docs/nuxt.md) redirects by itself.
 
 A site that is built from [webhooks](docs/webhooks.md) reads `previousSlug` there and
 refreshes both addresses.
@@ -2036,6 +2047,9 @@ metadata over public endpoints, with no token.
 `golangci-lint` does not include `gosec`, so running only the former is a green about a
 different set of tools than CI's.
 
+The npm packages for sites are in `packages/`, a pnpm workspace of its own
+([how to test them](CONTRIBUTING.md#the-packages)).
+
 With [Tilt](https://tilt.dev), `tilt up` runs the same stack as [Try it](#try-it), built
 from your checkout. If ports 8080 and 3000 are taken, use
 `STUDIO_PORT=3010 API_PORT=3015 tilt up`. `tilt up -- --dev` runs the development
@@ -2081,7 +2095,8 @@ Danish. Their people, band and venue are invented, and a test keeps it that way.
 **Test data.** Every test takes its fake people, organisations, bands, albums, venues, tours,
 tags and short texts from rockfaker too, with seed 42, through one committed file:
 `internal/testfake/rockfaker.seed-42.json`. Go tests read it with `internal/testfake`
-(`testfake.Person(0).Email`), Studio tests with `studio/test/fake.ts` (`person(0).email`), so
+(`testfake.Person(0).Email`), Studio tests and the tests of `packages/` with
+`studio/test/fake.ts` (`person(0).email`), so
 neither CI nor a contributor needs a rockfaker checkout. rockfaker is MIT-licensed
 ([30Blackbirds/rockfaker](https://github.com/30Blackbirds/rockfaker)); its output is generated
 and names no real person. Regenerate, or check that the file still matches rockfaker, with:
@@ -2112,7 +2127,8 @@ Please do not open a public issue for a vulnerability. Use GitHub's
 Copyright (C) 2026 The Resonans Authors. Published by **30blackbirds**, the trading name of
 Asp Productions ApS (CVR 36708077, Denmark). Licensed under the
 [GNU AGPL-3.0](LICENSE) — [NOTICE](NOTICE) says why the holder is the authors and not the
-company.
+company. The npm packages in
+[`packages/`](packages) are the exception: they are [MIT](packages/LICENSE).
 
 If you modify Resotone and offer it to users over a network, §13 says those users are
 entitled to your source. Set `RESONANS_SOURCE_URL` to your repository and `/healthz` will

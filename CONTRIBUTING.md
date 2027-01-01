@@ -98,6 +98,45 @@ and single criteria (`US-R289 @AC-4`). A key flow that is not built or not cover
 not in the file: add its criteria in the pull request that adds their scenarios.
 `E2E_STORIES_DIR` points the check at another directory.
 
+### The packages
+
+`packages/` holds the npm packages for sites, in a pnpm workspace with its own lockfile. The unit
+tests need nothing else. `pnpm test:packed` packs each package, installs the file in a new site and
+uses it against the real server, so it also needs Go, `psql`, Chromium and a Postgres whose user may
+create databases and roles. It makes one of each and drops them again:
+
+```bash
+docker run -d --name resotone-packages -p 127.0.0.1:5499:5432 -e POSTGRES_PASSWORD=ci postgres:16-alpine
+cd packages
+pnpm install --frozen-lockfile
+pnpm typecheck && pnpm test
+pnpm exec playwright-core install --only-shell chromium
+RESONANS_TEST_DB_URL='postgres://postgres:ci@127.0.0.1:5499/postgres?sslmode=disable' pnpm test:packed
+```
+
+The `ts` and `vue` examples in the README of each package, `docs/client.md` and `docs/nuxt.md` are
+part of that test: the first line of each names its file.
+
+`node scripts/npm-packages.mjs dry-run` shows what a release would publish to npm, and needs no login
+([how publishing works](docs/npm-packages.md)). `node --test scripts/npm-packages.test.mjs` tests what
+it refuses.
+
+**Getting started** in Studio shows how to make a site in Nuxt, Next.js, Astro and SvelteKit
+(`studio/app/utils/siteSnippets.ts`). `pnpm test:starters` makes each of them with the commands and
+the files shown there, builds it for production and uses it against the real server. It needs the
+same as `pnpm test:packed`, and the network: it takes the newest version of each framework from npm.
+
+```bash
+export RESONANS_TEST_DB_URL='postgres://postgres:ci@127.0.0.1:5499/postgres?sslmode=disable'
+pnpm test:starters                  # all four, about two minutes
+STARTER=astro pnpm test:starters    # one of nuxt, next, astro and sveltekit
+```
+
+It does not run on a pull request, because a new version of a framework would stop work that has
+nothing to do with it. Run it when you change those files or a package. `starter-sites.yml` runs it
+every night, and by hand (`gh workflow run starter-sites.yml`). A night that does not pass opens an
+issue. The log names the version of everything the site was made with.
+
 ## The one rule that is really ours
 
 **A test that passes is not yet evidence.** Before you claim a guard works, break the
@@ -164,14 +203,15 @@ behaviour is loud instead of invisible.
 
 Resotone is [AGPL-3.0](LICENSE); the copyright is held by the authors of the work, not by
 the company that publishes it — [NOTICE](NOTICE) explains why. Everything published here is,
-and stays, AGPL-3.0; that is not what the paragraph below is about.
+and stays, AGPL-3.0, except the npm packages in `packages/`, which are
+[MIT](packages/LICENSE); that is not what the paragraph below is about.
 
 **Outside contributions need a signed contributor licence agreement.** The agreement is
 [legal/individual-cla.md](legal/individual-cla.md) (version `cla-2.0`). **No lawyer has
 reviewed it** — we decided not to pay for one, and we would rather say that than imply
 a review that has not happened. Read it before you sign; it is one page.
 
-**What it changes.** Everything published here stays AGPL-3.0. The agreement adds two things,
+**What it changes.** Everything published here keeps its licence. The agreement adds two things,
 and the second one is easy to leave out: 30blackbirds may additionally grant your contribution
 under other terms, including proprietary ones, **and may transfer those rights onward to
 another legal entity** — a group company, or a company in the same ownership — without asking

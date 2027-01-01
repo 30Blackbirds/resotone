@@ -12,7 +12,7 @@ import { fieldLabel, MARK_EMPTY } from '~/utils/components'
 import { COMPONENT_EDITOR } from '~/composables/useComponentEditor'
 import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useTimeZone } from '~/composables/useTimeZone'
-import { fieldsOf, holdsComponents } from '~/utils/editor/componentTree'
+import { fieldsOf, holdsComponents, withText } from '~/utils/editor/componentTree'
 import { filledIn, SELECTED_PATH } from '~/utils/fieldLayout'
 import { FIELD_PROBLEMS, rulesBroken } from '~/utils/fieldProblems'
 import { fieldKinds, languageName } from '~/utils/media'
@@ -103,14 +103,7 @@ const texts = computed(() => {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 })
 const i18nText = computed(() => String(texts.value[language.value] ?? ''))
-// A text that is emptied is no value, so it does not stand in the way of
-// another type for the field later (US-R219).
-function setI18n(v: unknown) {
-  const o = { ...texts.value }
-  if (v) o[language.value] = v
-  else delete o[language.value]
-  set(Object.keys(o).length ? o : undefined)
-}
+const setI18n = (v: unknown) => set(withText(props.modelValue, String(v ?? ''), language.value))
 
 // `array` of strings (`items: string`): chips + add box, or a multi-select when
 // the field declares `options`. Object arrays (non-block) still use a JSON editor.

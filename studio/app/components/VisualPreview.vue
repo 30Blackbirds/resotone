@@ -14,7 +14,7 @@
 import type { BlockType, Field, PreviewAddresses } from '~/composables/useResonans'
 import { buildSrcdoc, renderBody } from '~/utils/fallbackPreview'
 import { GTAlert, GTButton, GTCard, GTCheckbox, GTEmptyState, GTIcon, GTIconButton, GTSelect } from '@grundtone/vue'
-import { BRIDGE_VERSION, FROM_STUDIO, parseBridgeMessage } from '~/utils/visualEditing'
+import { BRIDGE_V2, BRIDGE_VERSION, FROM_STUDIO, parseBridgeMessage } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
 import { track } from '~/utils/telemetry'
 import { Heartbeat } from '~/utils/editor/heartbeat'
@@ -82,7 +82,11 @@ const capabilities = ref<string[]>([])
 const canInline = computed(() => capabilities.value.includes('inline'))
 // The site is there, so what its bridge has not announced it does not have.
 const loaded = ref(false)
-const noInline = computed(() => !canInline.value && (fallback.value || connected.value || loaded.value))
+const inlineHint = computed(() => {
+  if (canInline.value || !(fallback.value || connected.value || loaded.value)) return undefined
+  if (!fallback.value && connected.value && bridgeVersion.value < BRIDGE_V2) return t('The site needs the newer bridge for this')
+  return t('This site does not support editing on the page')
+})
 // "Edit text on the page" is off by default (US-R114).
 const inline = ref(false)
 const stalled = ref(false)
@@ -94,17 +98,25 @@ const heartbeat = new Heartbeat(
 const silent = ref(false)
 const hidden = useState<string[]>('preview-silence-hidden', () => [])
 const noAnswer = computed(() => silent.value && !hidden.value.includes(origin.value))
+// The site is there and drawn, and no bridge has spoken: it may still do so.
+const answered = ref(false)
+const noBridge = computed(() => answered.value && loaded.value && !connected.value)
+watch(noBridge, (missing) => { if (missing) track('bridge.missing') })
 const answer = new SiteAnswer(
   () => siteAnswers(origin.value),
   (s) => {
     silent.value = s
     if (s) track('preview.load_failed', { addresses: addresses.value.length })
   },
-  () => void load(),
+  (back) => (back ? void load() : (answered.value = true)),
 )
 /** The browser itself may stop a page on https from showing one on http. */
 const mayBeStopped = computed(() => globalThis.location.protocol === 'https:' && origin.value.startsWith('http:'))
-const status = computed(() => (connected.value ? t('Connected') : noAnswer.value ? t('No answer') : t('Waiting for preview…')))
+const status = computed(() => {
+  if (connected.value) return t('Connected')
+  if (noAnswer.value) return t('No answer')
+  return noBridge.value ? t('The site has no bridge, click selection is off') : t('Waiting for preview…')
+})
 
 function resetBridge() {
   connected.value = false
@@ -112,6 +124,7 @@ function resetBridge() {
   capabilities.value = []
   inline.value = false
   loaded.value = false
+  answered.value = false
   heartbeat.stop()
   answer.stop()
 }
@@ -244,6 +257,7 @@ function onMessage(e: MessageEvent) {
       answer.stop()
       bridgeVersion.value = msg.version
       capabilities.value = msg.capabilities
+      if (!fallback.value) track('bridge.connected', { version: msg.version })
       if (msg.capabilities.includes('ping')) heartbeat.start()
       pushEnvelope(props.envelope)
       sendSelection()
@@ -334,7 +348,6 @@ onBeforeUnmount(() => {
         @update:model-value="pick"
       />
       <span class="pv__status" :title="origin">{{ status }}</span>
-      <span class="pv__sp" />
       <GTIconButton variant="unstyled" class="rz-quiet" icon="refresh" :label="t('Reload')" @click="load" />
       <GTIconButton
         variant="unstyled"
@@ -348,7 +361,7 @@ onBeforeUnmount(() => {
         class="pv__inline"
         :label="t('Edit text on the page')"
         :disabled="!canInline || !canEdit || stalled"
-        :help-text="noInline ? t('This site does not support editing on the page') : undefined"
+        :help-text="inlineHint"
       />
     </div>
     <p v-if="error" class="pv__note pv__note--error">{{ error }}</p>
@@ -453,11 +466,12 @@ onBeforeUnmount(() => {
   min-width: 0;
   border: 0;
 }
+/* Takes what is left and breaks its text, so the icons after it stay at the right. */
 .pv__status {
+  flex: 1 1 8rem;
+  padding: 6px 0;
   font-size: 12px;
-}
-.pv__sp {
-  flex: 1;
+  line-height: 16px;
 }
 .pv__inline {
   margin: 4px 0 0 8px;

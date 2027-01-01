@@ -38,7 +38,7 @@ const open = (id: string) => router.push({ query: { ...route.query, tab: id === 
       </div>
       <GTButton v-if="site" as="a" variant="outlined" raised :href="site.href" target="_blank" rel="noopener noreferrer"><GTIcon name="external-link" size="sm" /> {{ t('Open site') }}</GTButton>
     </GTCluster>
-    <GTTabs v-if="admin" :model-value="tab" class="ac__tabs rz-feedtabs" :tabs="tabs" variant="segment" :aria-label="t('Activity')" @update:model-value="open">
+    <GTTabs v-if="admin" :model-value="tab" class="ac__tabs rz-feedtabs" :tabs="tabs" variant="segment" fit :aria-label="t('Activity')" @update:model-value="open">
       <GTTabPanel id="happened"><ProjectHappened can-export /></GTTabPanel>
       <GTTabPanel id="usage"><ProjectUsage /></GTTabPanel>
     </GTTabs>

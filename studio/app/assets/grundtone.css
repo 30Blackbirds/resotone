@@ -324,20 +324,18 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
   font-size: inherit;
 }
 
-/* The design's outlined circle with initials. */
+/* The design's outlined circle with initials. Grundtone draws the dashed one
+   for somebody who is not known, or only invited. */
 .rz-initials.gt-avatar {
+  font: 600 10px var(--rz-font-mono);
+}
+.rz-initials.gt-avatar:not(.gt-avatar--unknown) {
   background: var(--rz-surface);
   border: 1px solid var(--rz-ink);
   color: var(--rz-text);
-  font: 600 10px var(--rz-font-mono);
-}
-/* Dashed for somebody who is not known, or only invited. */
-.rz-initials--unknown.gt-avatar {
-  border-style: dashed;
 }
 
-/* The tabs over a feed of Activity: as wide as their words, and with the
-   feed's menus beside them where there is room. */
+/* The tabs over a feed of Activity, with less room round the words on a phone. */
 .rz-feedtabs {
   --gt-tabs-background: none;
   --gt-tabs-border: 0;
@@ -346,22 +344,13 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
   font-size: inherit;
 }
 .rz-feedtabs > .gt-tabs__list {
-  width: fit-content;
   padding: 1px;
 }
 .rz-feedtabs > .gt-tabs__list .gt-tabs__tab {
-  flex: none;
   min-height: 28px;
-  padding: 0 12px;
+  padding: 0 min(12px, 2vw);
 }
-@media (min-width: 40rem) {
-  .rz-feedtabs {
-    position: relative;
-  }
-  .rz-feedtabs > .gt-tabs__panels .af__filters {
-    position: absolute;
-    top: 3px;
-    right: 0;
-    margin: 0;
-  }
+/* The menus share one line, also under the tabs. */
+.rz-feedtabs > .gt-tabs__controls {
+  flex-wrap: nowrap;
 }

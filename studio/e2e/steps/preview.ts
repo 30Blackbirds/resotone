@@ -13,9 +13,9 @@ const OTHER_SUMMARY = text(2)
 const NOT_THERE = 'This page is not on the site'
 
 const PREVIEW = '/preview/{type}/{slug}?token={token}&locale={locale}'
-const pagePath = (world: World) => slug(subject(world).title, world.tag)
+export const pagePath = (world: World) => slug(subject(world).title, world.tag)
 /** The site's frame in the editor. */
-const framed = (page: Page) => page.frameLocator('iframe[title^="Preview of"]')
+export const framed = (page: Page) => page.frameLocator('iframe[title^="Preview of"]')
 const frameUrl = async (page: Page) => new URL((await page.locator('iframe[title^="Preview of"]').getAttribute('src')) ?? '')
 
 async function know(world: World, site: Site, addresses: [name: string, rest: string][]) {

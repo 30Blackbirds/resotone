@@ -80,5 +80,5 @@ const tabs = computed(() => [
 .jp__empty { margin: 0; color: var(--rz-text-muted); }
 .jp__note { display: flex; gap: 8px; margin: 12px 0 0; font-size: 13px; color: var(--rz-text-muted); }
 /* Long JSON scrolls in its own box, so Copy, Download and the note stay near. */
-.jp :deep(.gt-code-block__pre) { max-height: calc(100vh - 260px); overflow: auto; }
+.jp :deep(.gt-code-block__pre) { max-height: calc(100vh - 260px); }
 </style>

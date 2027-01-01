@@ -9,7 +9,7 @@
  *     onUpdate: function (envelope) { render(envelope) },
  *   })
  *
- * Mark the page up with three attributes:
+ * Mark the page up with four attributes (ResotoneBridge.attrs() spells them):
  *   data-resotone-key="<component _key>"        a component; a click selects
  *                                                the innermost one (US-R112)
  *   data-resotone-component="hero"               its name, shown on the label
@@ -17,7 +17,9 @@
  *                                                envelope's shape
  *   data-resotone-text                           on an element that renders a
  *                                                plain text value: it can be
- *                                                typed into on the page (US-R114)
+ *                                                typed into on the page (US-R114).
+ *                                                A rich text cannot: it is
+ *                                                edited in Studio's panel
  *
  * What v2 adds to v1: selection by component key, editing text on the page
  * (plain text only: a paste arrives without the site's styles), an answer to
@@ -25,11 +27,15 @@
  * Ctrl+K on the page, which opens Studio's search (US-R103). No other key press
  * is passed on, and never what was typed with it.
  *
+ * The page is not drawn again while somebody types on it, since that would take
+ * the cursor away. The newest update is kept and drawn when the text is left, so
+ * a change made in Studio meanwhile, such as Undo, is on the page then.
+ *
  * Security model (unchanged from v1): messages are accepted ONLY from
  * window.parent AND only when event.origin equals studioOrigin exactly;
  * messages are posted ONLY to studioOrigin, never '*'. The bridge does
  * nothing outside an iframe. Text typed on the page is sent to Studio as text
- * (innerText), never as HTML, and is never written back into the page as HTML.
+ * (innerText), never as HTML, and only text is written back into the page.
  */
 (function (global) {
   'use strict'
@@ -69,7 +75,8 @@
       global.parent.postMessage(msg, studioOrigin)
     }
 
-    var accent = typeof opts.accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(opts.accent) ? opts.accent : '#e8604c'
+    // White on the default is readable (4.9:1), as the name on the label is.
+    var accent = typeof opts.accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(opts.accent) ? opts.accent : '#c8412d'
 
     // Two fixed overlays that never intercept pointers: a faint frame on hover,
     // a solid one with the component's name on the selection.
@@ -152,12 +159,99 @@
       }
     }
 
+    // ---- Updates from Studio ----
+    // The newest one, and whether the page still has to draw it.
+    var latest = null
+    var behind = false
+    var pressed = false
+    // The text that is being left, and the one Studio took the focus from.
+    var left = null
+    var back = null
+    // The texts typed in since the page was loaded.
+    var typedIn = []
+
+    // Drawing replaces the element with the cursor, or the one being clicked.
+    function busy() {
+      return pressed || (inline && doc.hasFocus() && isText(doc.activeElement))
+    }
+
+    function settle() {
+      if (behind && !busy()) draw()
+    }
+
+    function draw() {
+      behind = false
+      if (typeof opts.onUpdate === 'function') opts.onUpdate(latest)
+      global.requestAnimationFrame(function () {
+        typedIn = typedIn.filter(showValue)
+        onReflow()
+        if (inline) setInline(true)
+      })
+    }
+
+    // The value on a path of the newest update; undefined when there is none.
+    function valueAt(path) {
+      return path.split('.').reduce(function (node, seg) {
+        return node == null ? undefined : node[seg]
+      }, latest)
+    }
+
+    // A site that only draws what differs from its last drawing does not know
+    // what was typed, so it leaves that on the page when Studio took it back.
+    function showValue(el) {
+      if (!doc.contains(el) || !isText(el)) return false
+      var value = valueAt(el.getAttribute(PATH))
+      value = value == null ? '' : String(value)
+      if (textOf(el) !== value) el.textContent = value
+      return true
+    }
+
+    function onPress(e) {
+      pressed = e.button === 0
+    }
+
+    // On mouseup, or on the first move after one that the page did not get. The
+    // click comes first.
+    function onRelease(e) {
+      if (!pressed || e.buttons & 1) return
+      pressed = false
+      global.setTimeout(settle, 0)
+    }
+
+    // The cursor is not in the next element until the event is over.
+    function onLeave(e) {
+      left = isText(e.target) ? e.target.getAttribute(PATH) : null
+      global.setTimeout(function () {
+        left = null
+        settle()
+      }, 0)
+    }
+
+    // The window loses the focus right after the text did.
+    function onBlur() {
+      back = left
+    }
+
+    // Studio gave the focus back, as when its search is closed. A click puts the
+    // cursor where it hits.
+    function onFocus() {
+      var el = inline && back && !pressed && doc.activeElement === doc.body && doc.querySelector('[' + TEXT + '][' + PATH + '="' + back + '"]')
+      back = null
+      if (!el) return
+      el.focus({ preventScroll: true })
+      var sel = global.getSelection()
+      sel.selectAllChildren(el)
+      sel.collapseToEnd()
+    }
+
     // ---- Text on the page (US-R114) ----
     var inline = false
     var textEls = []
 
+    // An element with a text that can be typed in. A rich text is a list.
     function isText(el) {
-      return !!(el && el.hasAttribute && el.hasAttribute(TEXT) && PATH_RE.test(el.getAttribute(PATH) || ''))
+      var path = el && el.hasAttribute && el.hasAttribute(TEXT) && el.getAttribute(PATH)
+      return !!path && PATH_RE.test(path) && Object(valueAt(path)) !== valueAt(path)
     }
 
     function setInline(on) {
@@ -179,15 +273,27 @@
       }
     }
 
+    // The text as it was typed: innerText is what is on screen, so capitals that
+    // are only a style are turned off while it is read. The browser keeps a line
+    // break at the end of an emptied text and after a last empty line.
     function textOf(el) {
+      var style = el.style.textTransform
+      el.style.textTransform = 'none'
       var s = String(el.innerText == null ? el.textContent : el.innerText)
-      return s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) : s
+      el.style.textTransform = style
+      return s.replace(/\n$/, '')
     }
 
     function onInput(e) {
       var el = e.target
       if (!inline || !isText(el)) return
-      post('text', { path: el.getAttribute(PATH), value: textOf(el) })
+      if (typedIn.indexOf(el) < 0) typedIn.push(el)
+      var value = textOf(el)
+      // An update that is kept is from before this text, and Studio answers a text
+      // with a new one. A text longer than Studio takes is not sent, so then the
+      // page goes back to the draft when it is left.
+      behind = value.length > MAX_TEXT
+      if (!behind) post('text', { path: el.getAttribute(PATH), value: value })
     }
 
     // A paste is plain text, never the source's markup or styles.
@@ -239,16 +345,10 @@
       if (e.source !== global.parent || e.origin !== studioOrigin) return
       var d = e.data
       if (!d || d.source !== FROM_STUDIO || d.v !== VERSION) return
-      if (d.type === 'update' && d.envelope && typeof opts.onUpdate === 'function') {
-        // Re-rendering while the person types would move the caret: the text
-        // they type is already on the page, so updates wait until they stop.
-        var focus = doc.activeElement
-        if (inline && isText(focus)) return
-        opts.onUpdate(d.envelope)
-        global.requestAnimationFrame(function () {
-          onReflow()
-          if (inline) setInline(true)
-        })
+      if (d.type === 'update' && d.envelope) {
+        latest = d.envelope
+        behind = true
+        settle()
       } else if (d.type === 'select') {
         setSelected(typeof d.key === 'string' ? d.key : null)
         if (selected.el && selected.el.scrollIntoView) {
@@ -263,6 +363,12 @@
 
     global.addEventListener('message', onMessage)
     doc.addEventListener('mousemove', onMove, true)
+    doc.addEventListener('mousemove', onRelease, true)
+    doc.addEventListener('mousedown', onPress, true)
+    doc.addEventListener('mouseup', onRelease, true)
+    doc.addEventListener('focusout', onLeave, true)
+    global.addEventListener('blur', onBlur)
+    global.addEventListener('focus', onFocus)
     doc.addEventListener('click', onClick, true)
     doc.addEventListener('input', onInput, true)
     doc.addEventListener('paste', onPaste, true)
@@ -277,6 +383,12 @@
         setInline(false)
         global.removeEventListener('message', onMessage)
         doc.removeEventListener('mousemove', onMove, true)
+        doc.removeEventListener('mousemove', onRelease, true)
+        doc.removeEventListener('mousedown', onPress, true)
+        doc.removeEventListener('mouseup', onRelease, true)
+        doc.removeEventListener('focusout', onLeave, true)
+        global.removeEventListener('blur', onBlur)
+        global.removeEventListener('focus', onFocus)
         doc.removeEventListener('click', onClick, true)
         doc.removeEventListener('input', onInput, true)
         doc.removeEventListener('paste', onPaste, true)

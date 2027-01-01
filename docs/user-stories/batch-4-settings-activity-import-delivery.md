@@ -61,10 +61,10 @@ Scenario: Tick and untick a step
 ### US-R301 - Follow the eight steps with copyable code
 As a developer, I want each step to show the exact action or code I need, so that I can connect my site without reading anything else.
 - Step 2 "Define your first content type" has **Open Components**; step 3 "Write the first page" has **Open the editor** (E2E).
-- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT`, `RESOTONE_TOKEN`, `RESOTONE_PREVIEW_TOKEN` and `RESOTONE_STUDIO` (Unit, E2E). **Other** has only the `.env` block.
+- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT`, `RESOTONE_TOKEN`, `RESOTONE_PREVIEW_TOKEN` and `RESOTONE_STUDIO` (Unit, E2E). The Terminal block also installs our package for the framework. **Other** has only the `.env` block.
 - `RESOTONE_URL` and `RESOTONE_PROJECT` are filled in with the real values of this installation and project; the two keys are placeholders that point to Project settings > API keys and are never real keys (Unit, E2E).
-- Step 5 "Show content on the site" has a code block that fetches a page from the delivery API (E2E).
-- Step 6 "Turn on the live preview" has a code block that starts the bridge in draft mode and **Set the preview URL**, which opens Project settings > Preview (E2E).
+- Step 5 "Show content on the site" has the files that show a page at its address and answer 404 when there is none; for **Other** a call to the delivery API (E2E).
+- Step 6 "Turn on the live preview" has the files of the preview page, which starts the bridge in draft mode, and **Set the preview URL**, which opens Project settings > Preview (E2E).
 - Step 7 "Rebuild on publish" is marked optional and has **Add a webhook**, which opens Project settings > Webhooks with the Add webhook dialog (Unit). A Publisher, who may only look, has **Open Webhooks**; the roles below have no button.
 - Step 8 "Invite your team" has **Invite people** for an Admin, which opens Project settings > Members and roles (Unit). Decided. The other roles read that an Admin invites.
 - Every code block has a **Copy** button that copies exactly the shown text and says "Copied" (E2E).
@@ -99,20 +99,21 @@ Scenario: Jump to the preview setting
 As a developer, I want to say whether the site is new, existing or coming from Storyblok, and which framework it uses, so that the steps and code fit my setup.
 - The source menu offers **New site** and **Existing site** (Unit). **Moving from Storyblok** comes with M13.
 - Framework buttons: **Nuxt**, **Next.js**, **Astro**, **SvelteKit**, **Other** (E2E).
-- New site: step 4 starts with the framework's create command, for example `npm create nuxt@latest web` for Nuxt, as the framework's own documentation has it. Existing site: step 4 only adds the settings (Unit).
-- (M12) Nuxt installs `@resotone/nuxt` and uses `useResotonePage(route.path)`; Next.js, Astro and SvelteKit install `@resotone/client` (E2E). Until the packages exist every framework shows the files a site needs, with plain `fetch` and the bridge script of the installation, and names no package.
-- What each framework is shown gets a published page and, with a token, its draft from this installation (E2E).
+- New site: step 4 starts with the framework's create command, for example `npm create nuxt@latest web` for Nuxt, as the framework's own documentation has it. Existing site: step 4 only installs the package and adds the settings (Unit).
+- Nuxt installs `@resotone/nuxt`, names the content types the site shows and uses `useResotonePage(path)`, which also shows the drafts; Next.js, Astro and SvelteKit install `@resotone/client` (E2E). Only names that the packages export are shown (Unit).
+- What each framework is shown gets a published page and, with a token, its draft from this installation (E2E, Integration). The files for Nuxt run in Nuxt only, so a built site proves them.
 - **Other** needs no package: plain HTTP (`curl` with a bearer token) and a `<script>` tag for the bridge (E2E).
-- The link "<framework> guide" opens the framework's own documentation (Unit). Guides of our own come with the packages in M12.
+- The link "<framework> guide" opens the framework's own documentation, and "Guide to <package>" beside it our guide to the package, at the part about the framework (Unit). Decided: one page per package in `docs/`.
 - (M13) **Moving from Storyblok** replaces the steps with the view in US-R305 (E2E).
 - The choice belongs to the project, is kept for the next visit and is shared by the views Step by step and With an agent (Integration, Unit). Decided. A Viewer and a Reviewer can look at another framework, which is not saved.
-- (M12) The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration).
+- The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration). `@resotone/client` is built: packed and installed in a site, it reads a published page, a draft, a moved page, a page in a folder, another language and the global settings from the real server. `@resotone/nuxt` is built: packed and installed in a Nuxt site that is built for production, it shows the same pages but for the global settings, answers 404 and 503, and sends the visitor of a moved page on.
+- A new site of each framework, made with the commands and files shown, is built for production and shows a page, a page in a folder and a draft; answers 404 for a missing page and an error when Resotone is down; sends the visitor of a moved page on for good, with the query; has no key in the browser; and follows Studio in the preview (Integration, every night: `starter-sites.yml`).
 
 ```gherkin
 Scenario: Nuxt, new site
   Given Getting started is open
   When I choose "New site" and "Nuxt"
-  Then step 4 shows "npm create nuxt@latest web"
+  Then step 4 shows "npm create nuxt@latest web" and "npm install @resotone/nuxt"
   And step 5 shows the files that get a page and draw it
 
 Scenario: Other framework
@@ -130,14 +131,14 @@ Scenario: Other framework
 - Activity: none.
 - Telemetry and errors: `getting_started.source_chosen`, `getting_started.framework_chosen` (the choice, no project data). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 5; the criteria marked (M12) and (M13) in those.
+- PR: resotone 5; the packages in resotone 12, and the criterion marked (M13) in that.
 
 ### US-R303 - Set up the site with a coding agent
 As a developer, I want a ready prompt for my coding agent, so that the agent builds the site from my project's real schema.
 - The view **With an agent** shows "Paste this into your coding agent" and a prompt block with **Copy** (E2E).
 - The prompt holds: the framework, the Resotone URL variable, the project name and id, the languages and the default language, the content types and components, and the schema URL `$RESOTONE_URL/delivery/v1/schema` (Unit, Integration).
-- The prompt is built from the project's real data at the time it is opened (Unit), and includes the code of the chosen framework from Step by step.
-- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404, add the preview bridge in draft mode only, read the keys from `RESOTONE_TOKEN` and `RESOTONE_PREVIEW_TOKEN` on the server only, and never commit them (Unit).
+- The prompt is built from the project's real data at the time it is opened (Unit), and includes the commands and the code of the chosen framework from Step by step. It names the package and our guide to it.
+- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404 and a redirect of a page that has moved, add the preview bridge in draft mode only, read the keys from `RESOTONE_TOKEN` and `RESOTONE_PREVIEW_TOKEN` on the server only, and never commit them (Unit).
 - The prompt never contains a real key (Unit, API).
 - The button after the prompt is labelled with the steps it really marks, "Done, mark steps 4 to 6" (the app, the content and the preview), and marks exactly those (Unit). Decided.
 - A project without content types shows a notice "Define a content type first" with **Open Components**, and the prompt says so (Unit). Decided.
@@ -208,7 +209,7 @@ Scenario: Start the import from Getting started
 - Activity: none here; the import writes its own entries (US-R356).
 - Telemetry and errors: `getting_started.import_opened`. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12, importer in resotone 13.
+- PR: resotone 13.
 
 ### US-R306 - Dismiss Getting started and bring it back
 As a project member, I want to dismiss Getting started and still find it, so that the menu bar is quiet but the guide is not lost.
@@ -1708,16 +1709,16 @@ Scenario: Unknown navigation
 
 ### US-R370 - Click to select between editor and site
 As an editor, I want to click a component on the site to select it in the editor, and the other way round, so that the two stay in step.
-- With the bridge started in draft mode, a click on a component in the site selects it in the editor (E2E).
+- With the bridge on the site's preview, a click on a component in the site selects it in the editor (E2E).
 - Selecting a component in Layers or the panel marks it on the site (E2E).
 - A change in the panel shows on the site at once (E2E).
-- The bridge is started with `bridge.start()` or `<script src="$RESOTONE_URL/bridge.js">`, in draft mode only (Unit, E2E).
-- The bridge is not loaded for visitors; in normal mode it does nothing (Unit, E2E).
+- The site loads `<script src="$RESOTONE_URL/bridge/v2/resotone-bridge.js">` and calls `ResotoneBridge.init()`, on its preview only (Unit, E2E). Decided: the address keeps the version, so a site gets a new bridge when it asks for it. v1 stays for the sites that use it.
+- A published page loads no preview or bridge code (E2E). Outside a frame the bridge does nothing (Unit).
 - Messages between editor and site go over postMessage and are accepted only from the preview address's origin and the Studio origin (Unit, Integration).
-- Without the bridge, the site shows but clicks do not select; the editor says "The site has no bridge, click selection is off" (E2E).
-- The bridge identifies components by `_key`, so the same page can have two components of the same type (Unit, E2E). [CLARIFY: the use case says Storyblok uses `_editable` comments; how Resotone marks components in the site's HTML is not stated.]
+- Without the bridge, the site shows but clicks do not select; the editor says "The site has no bridge, click selection is off" (E2E). Decided: it is said when the page is shown, the site answers and the bridge has been silent for 10 seconds. It is taken back if the bridge answers later. The generic preview and a site that does not answer have texts of their own.
+- The bridge identifies components by `_key`, so the same page can have two components of the same type (Unit, E2E). Decided: the site marks the element of a component with `data-resotone-key` and `data-resotone-component`, and a value with `data-resotone-path`. `ResotoneBridge.attrs()` spells them.
 - The bridge works for nested components and for several instances (E2E).
-- The bridge package is built in the same pull request as the snippets (Integration).
+- (M12, the packages) The bridge package is built in the same pull request as the snippets (Integration). Decided: it is the part `@resotone/client/bridge` of the client. It loads the script from the installation, and holds no key. `@resotone/nuxt` starts it on `/preview/<type>/<slug>` and stops it when the page is left; a browser test shows a change from Studio's side there, and that a visitor loads no code for it.
 
 ```gherkin
 Scenario: Click selects
@@ -1738,19 +1739,19 @@ Scenario: No bridge
 - Activity: none.
 - Telemetry and errors: `bridge.connected`, `bridge.missing`. No page content. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12 (bridge), resotone 6 (editor side).
+- PR: resotone 6 (editor side), resotone 12.
 
 ### US-R371 - Type text on the page through bridge v2
 As an editor, I want to type text directly on the site, so that I edit in context.
 - With **Edit text on the page** on and bridge v2 in the site, headlines and texts become editable on the page (E2E).
-- Typed text is sent to Studio and stored in the draft, as if typed in the panel (E2E, Integration).
-- Without bridge v2, text can be edited in the panel only and the toggle explains why it is off (E2E).
-- The bridge knows which element maps to which field through markers the site's render components set (Unit, E2E). [CLARIFY: use case says how the bridge knows is not stated.]
-- Rich text is edited with the same limits as in the panel; formatting the bridge cannot express is refused (E2E). [CLARIFY]
-- A field the person may not edit (role Viewer, or a locked field) is not editable on the page (E2E).
+- Typed text is sent to Studio and stored in the draft, as if typed in the panel (E2E, Unit). Decided: only a field for plain text takes it, of one line or several. In a field of one line a line break becomes a space. Anything else is refused, and the page goes back to what the draft says.
+- Without bridge v2, text can be edited in the panel only and the toggle explains why it is off (E2E). A site with v1 hears that it needs the newer bridge.
+- The bridge knows which element maps to which field through markers the site's render components set (Unit, E2E). Decided: `data-resotone-path` says which field, and `data-resotone-text` that it is plain text and can be typed in.
+- Rich text is edited in the panel only; on the page it can be selected and not typed in, whatever the site marks (E2E, Unit). Decided.
+- A field the person may not edit (role Viewer) is not editable on the page (E2E).
 - Pasted text is cleaned of styles (Unit).
-- Typing and the panel stay the same: the panel shows the new text, undo works (E2E, see editor batch).
-- Preview and bridge code is not in the published site (E2E). From US-R374, together with US-R370.
+- Typing and the panel stay the same: the panel shows the new text, undo works (E2E, see editor batch). Decided: while the cursor is in a text the page is not drawn again. The newest change is kept and drawn when the text is left, so what Undo took back leaves the page too.
+- A published page loads no preview or bridge code (E2E, the same test as US-R370). From US-R374.
 
 ```gherkin
 Scenario: Edit a headline on the page
@@ -1771,7 +1772,7 @@ Scenario: Old bridge
 - Activity: `document.draft_saved` (as the panel; defined in the editor batch).
 - Telemetry and errors: `bridge.text_edited` (no text). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12 (bridge v2), resotone 6 (editor).
+- PR: resotone 6 (editor), resotone 12.
 
 ### US-R372 - A build hook rebuilds the site
 As a build service, I want a plain call when content changes, so that a static site is rebuilt.
@@ -1850,7 +1851,7 @@ As a visitor, I want to see the published version in my language, so that I neve
 - A page scheduled for later is not visible before its time (API, see publishing batch).
 - An unpublished page gives the site's 404 (E2E, API).
 - Moved to M10 (US-R372): a static site shows the old content until the build finishes, and whether Studio says that a build is pending. Decided.
-- Moved to M12 (US-R370, US-R371): preview and bridge code is not in the published site. Decided.
+- Moved to M12 (US-R370, US-R371): a published page loads no preview or bridge code. Decided.
 - A draft saved after publishing is not shown to visitors until it is published (API).
 - No key of access "Drafts and published" is ever used for visitor-facing calls. Decided: that is up to the site's own code, and the README says to keep keys on the server.
 
@@ -2158,7 +2159,7 @@ Getting started
 3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301) Decided: two keys, both on the site's server, see US-R375.
 4. Which steps does the agent view's "Done" button mark, 3 to 5 or 2 to 6? (US-R303) Decided: 4 to 6, and it says so.
 5. What does the agent prompt say when the project has no content types? (US-R303) Decided, see the story.
-6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306) Decided: the framework's own documentation until M12, and the installation's settings.
+6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306) Decided: the framework's own documentation and one page per package in `docs/`, and the installation's settings.
 7. Wording of the "Publish" step for static sites. (US-R304) Decided, see the story.
 8. Is the framework choice kept, and per person or per project? (US-R302) Decided: kept, per project.
 
@@ -2214,7 +2215,7 @@ Delivery
 49. Preview token design. (US-R375) Decided, see the story.
 50. Schema shape, version and visibility by key access. (US-R368) Decided, see the story.
 51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369) Decided, see the story.
-52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)
+52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371) Decided: four attributes, and rich text in the panel only.
 53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372) Decided, see the story.
 54. Does Studio say that a build is pending? (US-R372) Decided, see the story.
 

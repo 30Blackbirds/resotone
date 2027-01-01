@@ -449,7 +449,7 @@ As an editor, I want to type headlines and texts straight on the page, so that I
 - The check box **Edit text on the page** above the site turns it on; it is off by default (E2E).
 - When on, headlines and texts get a dashed coral outline and a text cursor; typing changes the matching field in the right panel too (E2E).
 - Fields that are not text (images, links, options) are edited in the panel only (E2E).
-- Without a bridge that supports inline editing the check box is disabled with the hint "This site does not support editing on the page" and everything works with the panel only (E2E).
+- Without a bridge that supports inline editing the check box is disabled with the hint "This site does not support editing on the page", or "The site needs the newer bridge for this" for a site on v1, and everything works with the panel only (E2E).
 - Pasted text arrives as plain text, not with the site's styles (Integration).
 - A Viewer cannot switch it on (E2E).
 

@@ -172,7 +172,9 @@ The editor's frame goes from edge to edge (page meta `fill`, read in `app.vue`):
   `&version=<n>` for a version.
 
 A project without a site to preview gets a generic preview, whose cards can be clicked too. On a real
-site, a click selects a component when the page includes the bridge (`internal/bridge`).
+site, a click selects a component when the page includes the bridge (`internal/bridge`), and **Edit text on the page**
+needs v2 of it. `useComponentEditor.ts` decides which typed texts are taken: only those of a plain text field. A site
+that answers and has no bridge is said to have none after 10 seconds.
 
 ## Dev
 

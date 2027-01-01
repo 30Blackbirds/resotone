@@ -147,6 +147,17 @@ export function valueAt(body: Body, path: string): unknown {
   return path.split('.').reduce<unknown>((node, seg) => (node as Record<string, unknown> | null | undefined)?.[seg], body)
 }
 
+/** What a text field holds once a text is typed in it. A translated field gets
+ *  it in one language and keeps the others. An emptied text is no value, so it
+ *  does not stand in the way of another type for the field later (US-R219). */
+export function withText(value: unknown, text: string, language?: string): unknown {
+  if (!language) return text || undefined
+  const texts: Record<string, unknown> = { ...(isObject(value) ? value : {}) }
+  if (text) texts[language] = text
+  else delete texts[language]
+  return Object.keys(texts).length ? texts : undefined
+}
+
 function changeList(body: Body, slot: Slot, change: (list: Component[]) => void): Body {
   const list = componentsIn(slot.field, valueAt(body, slot.path))
   change(list)

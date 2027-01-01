@@ -7,7 +7,7 @@ import { Given, Then, When, type World } from '../support/fixtures'
 import { escape } from './common'
 import { delivered, subjects } from './content'
 import { project } from './globals'
-import { png } from './media'
+import { png } from '../../test/png'
 
 const FOLDER = venue(0).name
 const DESCRIPTION = text(0)
