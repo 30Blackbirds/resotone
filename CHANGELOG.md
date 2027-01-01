@@ -1,3 +1,24 @@
+# [5.23.0](https://github.com/30blackbirds/resotone/compare/v5.22.0...v5.23.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* **client:** leave out an empty query ([b041f51](https://github.com/30blackbirds/resotone/commit/b041f511e00aaae9a89de238cb13a8af2d0fba06))
+* **nuxt:** leave out empty parts of an address after it is decoded ([1c5a61c](https://github.com/30blackbirds/resotone/commit/1c5a61cec51195019d4d71c4fbdfb5cce5876726))
+* **studio:** keep reload and full screen at the right of the preview bar ([7ed9edd](https://github.com/30blackbirds/resotone/commit/7ed9edda398cafb69e501cc99370cf1c32cbc897))
+
+
+### Features
+
+* **bridge:** keep an update that comes while somebody types on the page ([7bb3ae6](https://github.com/30blackbirds/resotone/commit/7bb3ae62434926b0949df52a53e04f89efc69969))
+* **client:** add @resotone/client for sites ([e57dfdd](https://github.com/30blackbirds/resotone/commit/e57dfdd13f69d8011c3cf09f7a58deb57dcdafe7))
+* **delivery:** say when a preview token is what is refused ([0c489b9](https://github.com/30blackbirds/resotone/commit/0c489b9eea22e8e14be857d2685560d5775d9450))
+* license the npm packages under MIT ([ee6facf](https://github.com/30blackbirds/resotone/commit/ee6facf5348f42227317408ab8c8908b478f1597))
+* **nuxt:** add @resotone/nuxt for Nuxt sites ([02c210d](https://github.com/30blackbirds/resotone/commit/02c210d0c6a2787f3f00c21b5212dc96d3dd2128))
+* **studio:** lift Grundtone to 3.43.0 and use its new parts ([0edfbaa](https://github.com/30blackbirds/resotone/commit/0edfbaa86b6ea0f355ea8601f61a27efeb9a1a32))
+* **studio:** say when a site has no bridge, and take typed text for plain text fields only ([7bb9aa0](https://github.com/30blackbirds/resotone/commit/7bb9aa061786aae1b3de2358ae54536e93dc8f68))
+* **studio:** use the packages in Getting started ([589b61d](https://github.com/30blackbirds/resotone/commit/589b61d76f55c7d69cd5a8a99ff7a7b9488f0b57))
+
 # [5.22.0](https://github.com/30blackbirds/resotone/compare/v5.21.0...v5.22.0) (2026-12-31)
 
 
