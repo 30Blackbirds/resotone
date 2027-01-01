@@ -155,7 +155,7 @@ describe('step by step (US-R300)', () => {
   it('uses the first content type and "home" when nothing is published', async () => {
     api.examplePage.mockResolvedValueOnce({ page: null, locale: 'da' })
     docTypes = [{ type: 'site', singleton: true }, { type: 'release' }]
-    expect((await open()).text()).toContain('`release/${slug}`')
+    expect((await open()).text()).toContain("path === '/' ? '/home' : path, { type: 'release' }")
   })
 })
 
@@ -170,7 +170,10 @@ describe('the kind of site and the framework (US-R302)', () => {
     expect(api.updateGettingStarted.mock.calls).toEqual([[{ framework: 'astro' }], [{ source: 'existing' }]])
     expect(track).toHaveBeenCalledWith('getting_started.framework_chosen', { framework: 'astro' })
     expect(track).toHaveBeenCalledWith('getting_started.source_chosen', { source: 'existing' })
-    expect(w.get('.st__guide').attributes('href')).toBe('https://docs.astro.build')
+    expect(w.findAll('.st__guide').map((a) => [a.text(), a.attributes('href')])).toEqual([
+      ['Guide to @resotone/client', 'https://github.com/30blackbirds/resotone/blob/main/docs/client.md#astro'],
+      ['Astro guide', 'https://docs.astro.build'],
+    ])
     await press(w, 'Other')
     expect(w.find('.st__guide').exists()).toBe(false)
     expect(w.text()).toContain('curl "$RESOTONE_URL/delivery/v1/page/home?locale=da"')

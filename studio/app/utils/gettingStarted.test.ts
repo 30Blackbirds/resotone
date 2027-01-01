@@ -43,6 +43,17 @@ describe('the eight steps (US-R300, US-R301)', () => {
     expect(step('preview', { framework: 'sveltekit' }).code!.at(-1)!.code).toContain('http://localhost:5173/preview/')
   })
 
+  it('say what each kind of site needs to have', () => {
+    expect(step('app', { source: 'existing' }).text).toMatch(/^Install the package, and add these settings to the site\./)
+    expect(step('app', { source: 'existing', framework: 'other' }).text).toMatch(/^Add these settings to the site\./)
+    expect(step('content').text).toContain('A page that has moved sends its visitors on')
+    expect(step('content', { framework: 'other' }).text).toContain('Fetch a page from the delivery API')
+    // The page of a Nuxt site shows its drafts, so there is no file to add.
+    expect(step('preview').text).toContain('The page above also shows drafts')
+    expect(step('preview').code!.map((c) => c.title)).toEqual(['Preview URL'])
+    expect(step('preview', { framework: 'next' }).text).toContain('Add a preview page')
+  })
+
   it.each(FRAMEWORKS.flatMap((framework) => SOURCES.map((source) => ({ framework, source }))))('say where the keys may be: $framework, $source', (site) => {
     const { text } = step('app', site)
     expect(text).toContain('Check that .env is in .gitignore before you put the keys in')
@@ -75,7 +86,8 @@ describe('the prompt (US-R303)', () => {
     for (const part of [
       'Set up this Nuxt site', `Project: ${NAME} (p1)`, 'Languages: da, en, default da', 'Content types: release. Components: hero, grid',
       '$RESOTONE_URL/delivery/v1/schema', 'Create a Nuxt app in ./web', 'one render component per Resotone component', 'with a 404 for missing ones',
-      'in draft mode only', 'RESOTONE_TOKEN', 'never commit them', 'tell me the preview URL', '--- server/utils/resotone.js',
+      'in draft mode only', 'RESOTONE_TOKEN', 'never commit them', 'tell me the preview URL', '--- Terminal\nnpm create nuxt@latest web\ncd web\nnpm install @resotone/nuxt',
+      'Create a Nuxt app in ./web, and install @resotone/nuxt', 'The guide to @resotone/nuxt: https://', '--- app/pages/[...slug].vue',
     ]) expect(text).toContain(part)
     expect(text).not.toMatch(/rk_(pub|prv)_/)
     expect(text).not.toContain('no content type yet')
@@ -84,6 +96,8 @@ describe('the prompt (US-R303)', () => {
   it('says so when there is no content type, and follows the kind of site', () => {
     expect(agentPrompt({ ...given, contentTypes: [], components: [] })).toMatch(/Content types: none yet\. Components: none yet[\s\S]*no content type yet\. Stop and ask me/)
     expect(agentPrompt({ ...given, source: 'existing' })).toContain('1. Work in the current site')
+    expect(agentPrompt({ ...given, framework: 'next' })).toContain('Add the preview page at /preview/{type}/{slug}')
+    expect(agentPrompt({ ...given, framework: 'other' })).not.toContain('@resotone/')
     expect(agentPrompt({ ...given, framework: 'other' })).toMatch(/^Set up this site to read[\s\S]*1\. Create the site in \.\/web/)
   })
 

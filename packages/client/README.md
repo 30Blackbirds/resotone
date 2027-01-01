@@ -34,7 +34,8 @@ export async function show(slug: string): Promise<Response> {
   const page = await resotone.page<Article>(slug)
   if (!page) return new Response('Not found', { status: 404 })
   // A page that has moved is found at its old address too. Send the visitor on.
-  if (page.slug !== slug) return new Response(null, { status: 307, headers: { Location: `/${page.slug}` } })
+  // The page can move back, so nobody keeps this answer.
+  if (page.slug !== slug) return new Response(null, { status: 301, headers: { Location: `/${encodeURI(page.slug)}`, 'Cache-Control': 'no-cache' } })
   return Response.json({ heading: page.data.title, components: page.components })
 }
 ```

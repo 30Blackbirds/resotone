@@ -185,7 +185,7 @@ describe('a site on the real server', () => {
     const shown = await inSite<Seen>("seen(await show('live'))")
     expect(shown.status).toBe(200)
     expect(JSON.parse(shown.body)).toMatchObject({ heading: title })
-    expect(await inSite<Seen>("seen(await show('old'))")).toMatchObject({ status: 307, headers: { location: '/new' } })
+    expect(await inSite<Seen>("seen(await show('old'))")).toMatchObject({ status: 301, headers: { location: '/new', 'cache-control': 'no-cache' } })
     expect((await inSite<Seen>("seen(await show('nowhere'))")).status).toBe(404)
 
     const preview = (t: string) => inSite<Seen>(`seen(await preview('page', 'live', new URLSearchParams({ token: ${JSON.stringify(t)} })))`)

@@ -62,8 +62,8 @@ Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R
 Built.
 
 ## M12 — resotone 12: Getting started and client packages
-Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5, with plain `fetch`; here its code uses the packages.
-Stories (3): US-R302, US-R370, US-R371. US-R302 is built in M5 but for the packages. US-R370 and US-R371 are built but for the bridge package, and also take US-R374's criterion that the published site has no preview or bridge code.
+Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5; here its code uses the packages, and a new site of each framework is checked every night.
+Stories (3): US-R302, US-R370, US-R371. US-R302 is built in M5, and its packages here. US-R370 and US-R371 are built, with the bridge package here. They also take US-R374's criterion that the published site has no preview or bridge code.
 
 ## M13 — resotone 13: Import from Storyblok
 Depends on: 3, 4, 9. API or pulled files; report and resume. Which components may go inside text (US-R224) is settled before this one.

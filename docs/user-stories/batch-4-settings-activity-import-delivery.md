@@ -61,10 +61,10 @@ Scenario: Tick and untick a step
 ### US-R301 - Follow the eight steps with copyable code
 As a developer, I want each step to show the exact action or code I need, so that I can connect my site without reading anything else.
 - Step 2 "Define your first content type" has **Open Components**; step 3 "Write the first page" has **Open the editor** (E2E).
-- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT`, `RESOTONE_TOKEN`, `RESOTONE_PREVIEW_TOKEN` and `RESOTONE_STUDIO` (Unit, E2E). **Other** has only the `.env` block.
+- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT`, `RESOTONE_TOKEN`, `RESOTONE_PREVIEW_TOKEN` and `RESOTONE_STUDIO` (Unit, E2E). The Terminal block also installs our package for the framework. **Other** has only the `.env` block.
 - `RESOTONE_URL` and `RESOTONE_PROJECT` are filled in with the real values of this installation and project; the two keys are placeholders that point to Project settings > API keys and are never real keys (Unit, E2E).
-- Step 5 "Show content on the site" has a code block that fetches a page from the delivery API (E2E).
-- Step 6 "Turn on the live preview" has a code block that starts the bridge in draft mode and **Set the preview URL**, which opens Project settings > Preview (E2E).
+- Step 5 "Show content on the site" has the files that show a page at its address and answer 404 when there is none; for **Other** a call to the delivery API (E2E).
+- Step 6 "Turn on the live preview" has the files of the preview page, which starts the bridge in draft mode, and **Set the preview URL**, which opens Project settings > Preview (E2E).
 - Step 7 "Rebuild on publish" is marked optional and has **Add a webhook**, which opens Project settings > Webhooks with the Add webhook dialog (Unit). A Publisher, who may only look, has **Open Webhooks**; the roles below have no button.
 - Step 8 "Invite your team" has **Invite people** for an Admin, which opens Project settings > Members and roles (Unit). Decided. The other roles read that an Admin invites.
 - Every code block has a **Copy** button that copies exactly the shown text and says "Copied" (E2E).
@@ -99,20 +99,21 @@ Scenario: Jump to the preview setting
 As a developer, I want to say whether the site is new, existing or coming from Storyblok, and which framework it uses, so that the steps and code fit my setup.
 - The source menu offers **New site** and **Existing site** (Unit). **Moving from Storyblok** comes with M13.
 - Framework buttons: **Nuxt**, **Next.js**, **Astro**, **SvelteKit**, **Other** (E2E).
-- New site: step 4 starts with the framework's create command, for example `npm create nuxt@latest web` for Nuxt, as the framework's own documentation has it. Existing site: step 4 only adds the settings (Unit).
-- (M12) Nuxt installs `@resotone/nuxt` and uses `useResotonePage(route.path)`; Next.js, Astro and SvelteKit install `@resotone/client` (E2E). Until the packages exist every framework shows the files a site needs, with plain `fetch` and the bridge script of the installation, and names no package.
-- What each framework is shown gets a published page and, with a token, its draft from this installation (E2E).
+- New site: step 4 starts with the framework's create command, for example `npm create nuxt@latest web` for Nuxt, as the framework's own documentation has it. Existing site: step 4 only installs the package and adds the settings (Unit).
+- Nuxt installs `@resotone/nuxt`, names the content types the site shows and uses `useResotonePage(path)`, which also shows the drafts; Next.js, Astro and SvelteKit install `@resotone/client` (E2E). Only names that the packages export are shown (Unit).
+- What each framework is shown gets a published page and, with a token, its draft from this installation (E2E, Integration). The files for Nuxt run in Nuxt only, so a built site proves them.
 - **Other** needs no package: plain HTTP (`curl` with a bearer token) and a `<script>` tag for the bridge (E2E).
-- The link "<framework> guide" opens the framework's own documentation (Unit). Guides of our own come with the packages in M12.
+- The link "<framework> guide" opens the framework's own documentation, and "Guide to <package>" beside it our guide to the package, at the part about the framework (Unit). Decided: one page per package in `docs/`.
 - (M13) **Moving from Storyblok** replaces the steps with the view in US-R305 (E2E).
 - The choice belongs to the project, is kept for the next visit and is shared by the views Step by step and With an agent (Integration, Unit). Decided. A Viewer and a Reviewer can look at another framework, which is not saved.
-- (M12) The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration). `@resotone/client` is built: packed and installed in a site, it reads a published page, a draft, a moved page, a page in a folder, another language and the global settings from the real server. `@resotone/nuxt` is built: packed and installed in a Nuxt site that is built for production, it shows the same pages but for the global settings, answers 404 and 503, and sends the visitor of a moved page on.
+- The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration). `@resotone/client` is built: packed and installed in a site, it reads a published page, a draft, a moved page, a page in a folder, another language and the global settings from the real server. `@resotone/nuxt` is built: packed and installed in a Nuxt site that is built for production, it shows the same pages but for the global settings, answers 404 and 503, and sends the visitor of a moved page on.
+- A new site of each framework, made with the commands and files shown, is built for production and shows a page, a page in a folder and a draft; answers 404 for a missing page and an error when Resotone is down; sends the visitor of a moved page on for good, with the query; has no key in the browser; and follows Studio in the preview (Integration, every night: `starter-sites.yml`).
 
 ```gherkin
 Scenario: Nuxt, new site
   Given Getting started is open
   When I choose "New site" and "Nuxt"
-  Then step 4 shows "npm create nuxt@latest web"
+  Then step 4 shows "npm create nuxt@latest web" and "npm install @resotone/nuxt"
   And step 5 shows the files that get a page and draw it
 
 Scenario: Other framework
@@ -130,14 +131,14 @@ Scenario: Other framework
 - Activity: none.
 - Telemetry and errors: `getting_started.source_chosen`, `getting_started.framework_chosen` (the choice, no project data). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 5; the criteria marked (M12) and (M13) in those.
+- PR: resotone 5; the packages in resotone 12, and the criterion marked (M13) in that.
 
 ### US-R303 - Set up the site with a coding agent
 As a developer, I want a ready prompt for my coding agent, so that the agent builds the site from my project's real schema.
 - The view **With an agent** shows "Paste this into your coding agent" and a prompt block with **Copy** (E2E).
 - The prompt holds: the framework, the Resotone URL variable, the project name and id, the languages and the default language, the content types and components, and the schema URL `$RESOTONE_URL/delivery/v1/schema` (Unit, Integration).
-- The prompt is built from the project's real data at the time it is opened (Unit), and includes the code of the chosen framework from Step by step.
-- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404, add the preview bridge in draft mode only, read the keys from `RESOTONE_TOKEN` and `RESOTONE_PREVIEW_TOKEN` on the server only, and never commit them (Unit).
+- The prompt is built from the project's real data at the time it is opened (Unit), and includes the commands and the code of the chosen framework from Step by step. It names the package and our guide to it.
+- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404 and a redirect of a page that has moved, add the preview bridge in draft mode only, read the keys from `RESOTONE_TOKEN` and `RESOTONE_PREVIEW_TOKEN` on the server only, and never commit them (Unit).
 - The prompt never contains a real key (Unit, API).
 - The button after the prompt is labelled with the steps it really marks, "Done, mark steps 4 to 6" (the app, the content and the preview), and marks exactly those (Unit). Decided.
 - A project without content types shows a notice "Define a content type first" with **Open Components**, and the prompt says so (Unit). Decided.
@@ -2158,7 +2159,7 @@ Getting started
 3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301) Decided: two keys, both on the site's server, see US-R375.
 4. Which steps does the agent view's "Done" button mark, 3 to 5 or 2 to 6? (US-R303) Decided: 4 to 6, and it says so.
 5. What does the agent prompt say when the project has no content types? (US-R303) Decided, see the story.
-6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306) Decided: the framework's own documentation until M12, and the installation's settings.
+6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306) Decided: the framework's own documentation and one page per package in `docs/`, and the installation's settings.
 7. Wording of the "Publish" step for static sites. (US-R304) Decided, see the story.
 8. Is the framework choice kept, and per person or per project? (US-R302) Decided: kept, per project.
 

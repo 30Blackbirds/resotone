@@ -119,7 +119,8 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   and preview. OpenAPI reference at `/docs/v1/`.
 - **A client for sites.** [`@resotone/client`](docs/client.md) reads pages and drafts with types
   and no dependencies, in any JavaScript framework. For Nuxt, [`@resotone/nuxt`](docs/nuxt.md)
-  also makes the routes and the preview page. They are not on npm yet.
+  also makes the routes and the preview page. **Getting started** in Studio shows the files of a
+  site in Nuxt, Next.js, Astro and SvelteKit that uses them. They are not on npm yet.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
 - **Its own accounts, with optional OpenID Connect single sign-on**, six roles and a
@@ -1826,7 +1827,8 @@ made from it, and the `slug` of a page in it is the whole address: `releases/mid
 
 **What your site must do.** Its route for a page must take several parts: `[...slug]` in
 Nuxt and Next.js, not `[slug]`. A client that follows redirects, as `fetch` does, gets the page
-from its old address, with its new `slug`. Send the visitor on when the two differ:
+from its old address, with its new `slug`. Send the visitor on when the two differ, with a
+permanent redirect and `Cache-Control: no-cache`, as the page can move back:
 
 ```js
 const res = await fetch(`${RESOTONE_URL}/delivery/v1/page/${slug}`, {
@@ -1834,7 +1836,7 @@ const res = await fetch(`${RESOTONE_URL}/delivery/v1/page/${slug}`, {
 })
 if (res.status === 404) return notFound()
 const page = await res.json()
-if (page.slug !== slug) return redirect(302, `/${page.slug}`)
+if (page.slug !== slug) return redirect(301, `/${encodeURI(page.slug)}`, { 'Cache-Control': 'no-cache' })
 ```
 
 [`@resotone/client`](docs/client.md) does this reading for you, and keeps `page.slug` for the

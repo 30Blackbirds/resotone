@@ -1,10 +1,14 @@
+// @vitest-environment node
 // The code Getting started shows (US-R301, US-R302): it is code, it holds this
-// installation's addresses and never a key, and it names no package of ours.
-// That the requests are answered is checked against a server in
-// e2e/features/getting-started.
+// installation's addresses and never a key, and it uses only what our packages
+// have. That the code gets its pages is checked in the browser scenario of
+// US-R302, and a site of each framework is built from it in packages/starters.
+import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { compileScript, compileTemplate, parse } from 'vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
+import * as bridgeExports from '../../../packages/client/src/bridge.ts'
+import * as clientExports from '../../../packages/client/src/index.ts'
 import { appSnippets, contentSnippets, envSnippet, FRAMEWORKS, KITS, previewAddress, previewSnippets, slugPath, SOURCES, type SiteContext, type Snippet } from './siteSnippets'
 
 const site: SiteContext = {
@@ -16,6 +20,8 @@ const site: SiteContext = {
   slug: 'tours/first',
 }
 const own = FRAMEWORKS.filter((f) => f !== 'other')
+const withClient = own.filter((f) => f !== 'nuxt')
+const text = (snippets: Snippet[]) => snippets.map((s) => s.code).join('\n')
 const everything = FRAMEWORKS.flatMap((f) => SOURCES.flatMap((s) => [...appSnippets(f, s, site), ...contentSnippets(f, site), ...previewSnippets(f, site)]))
 
 /** What is wrong with the syntax of a script. */
@@ -25,9 +31,8 @@ function problems(code: string): string[] {
 }
 /** The scripts in a snippet, as a module each. */
 function scripts({ title, language, code }: Snippet): string[] {
-  if (title === 'next.config.ts') return [`const nextConfig = {\n${code}\n}`]
   if (language === 'javascript') return [code]
-  const tags = [...code.matchAll(/<script(?! is:inline src| src)[^>]*>\n([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
+  const tags = [...code.matchAll(/<script(?! src)[^>]*>\n([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
   // What is between the lines of an Astro page is the body of a function.
   const front = /^---\n([\s\S]*?)\n---/.exec(code)?.[1]
   return front ? [...tags, `async function page() {\n${front.replace(/^import .*$/gm, '').replace(/^export /gm, '')}\n}`] : tags
@@ -52,15 +57,58 @@ describe('every snippet', () => {
   })
 
   it('holds no key: only the start of one', () => {
-    const text = everything.map((s) => s.code).join('\n')
-    expect(text.match(/rk_(pub|prv)_[^\s]*/g)!.every((k) => /^rk_(pub|prv)_…$/.test(k))).toBe(true)
+    const shown = text(everything)
+    expect(shown.match(/rk_(pub|prv)_[^\s]*/g)!.every((k) => /^rk_(pub|prv)_…$/.test(k))).toBe(true)
   })
 
-  it('names no package that does not exist', () => {
-    const text = everything.map((s) => s.code).join('\n')
-    expect(text).not.toContain('@resotone/')
-    const used = [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]!).filter((from) => !/^[.@$]?\.?\/|^\$/.test(from))
-    expect([...new Set(used)].sort()).toEqual(['@sveltejs/kit', '@sveltejs/kit/env', 'astro:env/server', 'next/navigation', 'react', 'svelte'])
+  it('names no package but ours and those of the framework', () => {
+    const used = [...text(everything).matchAll(/from '([^']+)'/g)].map((m) => m[1]!).filter((from) => !/^[.@$]?\.?\/|^\$/.test(from))
+    expect([...new Set(used)].sort()).toEqual(['@resotone/client', '@resotone/client/bridge', '@sveltejs/kit', '@sveltejs/kit/env', 'astro:env/server', 'next/navigation', 'next/server', 'react', 'svelte'])
+  })
+})
+
+describe('our packages', () => {
+  const nuxtModule = readFileSync(new URL('../../../packages/nuxt/src/module.ts', import.meta.url), 'utf8')
+  const has: Record<string, string[]> = {
+    '@resotone/client': Object.keys(clientExports),
+    '@resotone/client/bridge': Object.keys(bridgeExports),
+    // What the module lets a page use without an import.
+    '@resotone/nuxt': [...nuxtModule.matchAll(/\{ name: '(\w+)', from: /g)].map((m) => m[1]!),
+  }
+  const all = (code: string, pattern: RegExp) => [...new Set([...code.matchAll(pattern)].map((m) => m[1]!))].sort()
+
+  it('are the only ones with our name, each in its frameworks', () => {
+    const named = (f: (typeof FRAMEWORKS)[number]) => all(text([...SOURCES.flatMap((s) => appSnippets(f, s, site)), ...contentSnippets(f, site), ...previewSnippets(f, site)]), /(@resotone\/[\w/-]+)/g)
+    expect(named('nuxt')).toEqual(['@resotone/nuxt'])
+    for (const f of withClient) expect(named(f), f).toEqual(['@resotone/client', '@resotone/client/bridge'])
+    expect(named('other')).toEqual([])
+    for (const name of ['client', 'nuxt']) {
+      expect(JSON.parse(readFileSync(new URL(`../../../packages/${name}/package.json`, import.meta.url), 'utf8'))).toMatchObject({ name: `@resotone/${name}` })
+    }
+  })
+
+  it('have every function that the code uses', () => {
+    const code = text(everything)
+    const imports = [...code.matchAll(/import \{ ([^}]+) \} from '(@resotone\/[^']+)'/g)]
+    expect(imports.length).toBeGreaterThan(3)
+    for (const [line, names, from] of imports) for (const name of names!.split(', ')) expect(has[from!], line).toContain(name)
+
+    const calls = all(code, /\bresotone\.(\w+)\(/g)
+    expect(calls).toEqual(['bridge', 'draft', 'page', 'previewHeaders'])
+    expect(Object.keys(clientExports.createClient({ url: undefined, key: undefined }))).toEqual(expect.arrayContaining(calls))
+
+    const imported = all(text(contentSnippets('nuxt', site)), /\b(useResotone\w*|resotone[A-Z]\w*)\(/g)
+    expect(imported).toEqual(['resotoneAttrs', 'useResotonePage'])
+    expect(has['@resotone/nuxt']).toEqual(expect.arrayContaining(imported))
+    expect(nuxtModule).toMatch(/configKey: 'resotone'[^]*setup\(\{ types /)
+  })
+
+  it('have a guide that is there, also the part the link goes to', () => {
+    for (const f of own) {
+      const [, file, part] = /^https:\/\/github\.com\/30blackbirds\/resotone\/blob\/main\/docs\/([\w-]+\.md)(?:#([\w-]+))?$/.exec(KITS[f].packageGuide!)!
+      const headings = all(readFileSync(new URL(`../../../docs/${file}`, import.meta.url), 'utf8'), /^#+ (.+)$/gm).map((h) => h.toLowerCase().replace(/[^\w -]/g, '').replaceAll(' ', '-'))
+      if (part) expect(headings, f).toContain(part)
+    }
   })
 })
 
@@ -68,9 +116,10 @@ describe('step 4, the app', () => {
   it('starts with the command of the framework for a new site, and has only settings for one that exists', () => {
     for (const f of own) {
       expect(appSnippets(f, 'new', site)[0]!.code, f).toContain(`${KITS[f].create}\ncd web`)
-      expect(appSnippets(f, 'existing', site).map((s) => s.code).join('\n'), f).not.toContain(KITS[f].create)
+      expect(text(appSnippets(f, 'existing', site)), f).not.toContain(KITS[f].create)
     }
-    expect(appSnippets('nuxt', 'existing', site)).toEqual([envSnippet(site)])
+    for (const s of SOURCES) for (const f of own) expect(appSnippets(f, s, site)[0]!.code.split('\n'), f).toContain(`npm install ${KITS[f].package}`)
+    expect(appSnippets('nuxt', 'existing', site)).toEqual([{ title: 'Terminal', language: 'bash', code: 'npm install @resotone/nuxt' }, envSnippet(site)])
     expect(appSnippets('other', 'new', site)).toEqual([envSnippet(site)])
     expect(appSnippets('astro', 'existing', site)[0]!.code).toContain('npx astro add node')
   })
@@ -87,42 +136,55 @@ RESOTONE_STUDIO=https://studio.example.com`)
 })
 
 describe('steps 5 and 6, a page and its preview', () => {
-  it.each(own)('%s asks for the type and the language of the project, on the server', (f) => {
-    const [client] = contentSnippets(f, site)
-    expect(client!.code).toContain("getPage(slug, locale = 'da')")
-    expect(client!.code).toContain('`release/${slug}`')
-    expect(contentSnippets(f, site).map((s) => s.code).join('\n')).toContain("'tours/first'")
+  it.each(own)('%s asks for the type of the project, and shows its first page at "/"', (f) => {
+    const code = text(contentSnippets(f, site))
+    expect(code).toContain("{ type: 'release' }")
+    expect(code).toMatch(/'\/?tours\/first'/)
+    expect(text(contentSnippets(f, { ...site, type: 'page' }))).not.toContain('{ type:')
   })
 
-  it.each(own)('%s shows a draft only with a token, and only to Studio', (f) => {
-    const code = previewSnippets(f, site).map((s) => s.code).join('\n')
-    expect(code).toContain('if (!token) return null')
-    expect(code).toContain('/bridge/v2/resotone-bridge.js')
-    expect(code).toContain('frame-ancestors')
-    expect(code).toContain("'no-store'")
-    expect(code).toContain("'no-referrer'")
-    expect(code).toContain('data-resotone-key')
+  it('names the types a Nuxt site shows, and how to name more', () => {
+    const config = (type: string) => contentSnippets('nuxt', { ...site, type }).find((s) => s.title === 'nuxt.config.ts')!.code
+    expect(config('release')).toContain("resotone: { types: ['release'] }")
+    expect(config('release')).toContain("such as ['release', 'post']")
+    expect(config('post')).toContain("such as ['post', 'page']")
+  })
+
+  it.each(withClient)('%s reads each setting on the server, and hands it to the client', (f) => {
+    const [client] = contentSnippets(f, site)
+    for (const [option, name] of [['url', 'RESOTONE_URL'], ['key', 'RESOTONE_TOKEN'], ['previewKey', 'RESOTONE_PREVIEW_TOKEN'], ['studio', 'RESOTONE_STUDIO']]) {
+      expect(client!.code).toMatch(new RegExp(`^  ${option}: .*\\b${name}\\b.*,$`, 'm'))
+    }
+  })
+
+  it.each(withClient)('%s sends the visitor of a moved page on, with the query, and only on this site', (f) => {
+    const code = text(contentSnippets(f, site))
+    expect(code).toContain('if (slug && page.slug !== slug)')
+    expect(code).toContain('`/${encodeURI(page.slug)}')
+  })
+
+  it.each(withClient)('%s shows a draft only to Studio, and marks what it shows', (f) => {
+    const code = text(previewSnippets(f, site))
+    expect(code).toContain('resotone.previewHeaders()')
+    expect(code).toContain("{...attrs({ path: 'data.title' })}")
+    expect(code).toContain('{...attrs({ key: component._key, component: component._type })}')
+    expect(text(contentSnippets(f, site)), 'a published page has no marks').not.toContain('attrs')
+  })
+
+  it('needs no file for the preview of a Nuxt site: the page of step 5 shows it', () => {
+    expect(previewSnippets('nuxt', site)).toEqual([])
+    expect(text(contentSnippets('nuxt', site))).toContain("resotoneAttrs({ path: 'data.title' })")
   })
 
   it('draws a page that has no components: the delivery API leaves them out', () => {
-    const code = everything.map((s) => s.code).join('\n')
+    const code = text(everything)
     expect(code).toContain('page.components?.map(')
     expect(code).toContain('(page.components ?? []).map(')
     expect(code).not.toContain('page.components.map(')
   })
 
   it('does not let the title be typed on the page: it is not a field of the content', () => {
-    expect(everything.map((s) => s.code).join('\n')).not.toContain('data-resotone-text')
-  })
-
-  it('says which setting is missing, and not the address with the token', () => {
-    for (const f of own) expect(contentSnippets(f, site)[0]!.code, f).toContain("if (!RESOTONE_URL) throw new Error('RESOTONE_URL is not set on this server')")
-  })
-
-  it('keeps no copy of a draft the Nuxt page reads as data', () => {
-    const { code } = previewSnippets('nuxt', site).find((s) => s.title.startsWith('server/api/preview'))!
-    expect(code.indexOf("setResponseHeader(event, 'Cache-Control', 'no-store')")).toBeGreaterThan(0)
-    expect(code.indexOf('no-store')).toBeLessThan(code.indexOf('getDraft('))
+    expect(text(everything)).not.toMatch(/data-resotone-text|text: true/)
   })
 
   it('builds with Next.js without cacheComponents, which refuses "instant"', () => {
@@ -136,7 +198,7 @@ describe('steps 5 and 6, a page and its preview', () => {
   })
 
   it('finds its own file in SvelteKit without an alias, as $lib is gone', () => {
-    const code = [...contentSnippets('sveltekit', site), ...previewSnippets('sveltekit', site)].map((s) => s.code).join('\n')
+    const code = text([...contentSnippets('sveltekit', site), ...previewSnippets('sveltekit', site)])
     expect(code).not.toContain('$lib')
     expect(code).toContain("from '../../lib/server/resotone'")
     expect(code).toContain("from '../../../../lib/server/resotone'")

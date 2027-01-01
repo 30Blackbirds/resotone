@@ -2,7 +2,7 @@
 // their texts, and the prompt for a coding agent. Pure; StartSection draws it.
 // The code of a step is in siteSnippets.ts.
 import { atLeast } from '~/utils/workspace'
-import { appSnippets, contentSnippets, KITS, previewAddress, previewSnippets, type Framework, type SiteContext, type Snippet, type Source } from '~/utils/siteSnippets'
+import { appSnippets, contentSnippets, KITS, previewAddress, previewSnippets, TERMINAL, type Framework, type SiteContext, type Snippet, type Source } from '~/utils/siteSnippets'
 import { apiReferenceUrl, type InstallationInfo, type Translate } from '~/utils/shell'
 import { mayChange, maySee } from '~/utils/settingsPages'
 
@@ -58,7 +58,7 @@ export function developerSteps(t: Translate, s: StepInput): Step[] {
   const isNew = s.source === 'new'
   const app = isNew
     ? { title: other ? t('Create the site') : t('Create a {framework} app', { framework }), text: other ? t('Any language can read the delivery API. Give the site these settings') : t('Run this where you keep your projects, and put the settings in the new folder') }
-    : { title: other ? t('Connect your site') : t('Connect your {framework} site', { framework }), text: t('Add these settings to the site. There is no package to install') }
+    : { title: other ? t('Connect your site') : t('Connect your {framework} site', { framework }), text: other ? t('Add these settings to the site') : t('Install the package, and add these settings to the site') }
   return [
     { id: null, title: t('Create the project'), text: t('{project} is ready. Languages: {languages}', { project: s.project, languages: named(t, s.languages) }) },
     {
@@ -79,11 +79,14 @@ export function developerSteps(t: Translate, s: StepInput): Step[] {
       text: `${app.text}. ${t('Make the two keys in Project settings > API keys: a Published key for the live site, and a Drafts and published key for the preview. Keep both on the server')}. ${t('Check that .env is in .gitignore before you put the keys in')}. ${t('The server of the live site needs the same settings, as it may not read .env')}`,
       code: appSnippets(s.framework, s.source, s.site),
     },
-    { id: 'content', title: t('Show content on the site'), text: t('Fetch a page from the delivery API and render its components'), code: contentSnippets(s.framework, s.site) },
+    { id: 'content', title: t('Show content on the site'), text: other ? t('Fetch a page from the delivery API and render its components') : t('Show each page at its address and render its components. A page that has moved sends its visitors on'), code: contentSnippets(s.framework, s.site) },
     {
       id: 'preview',
       title: t('Turn on the live preview'),
-      text: t('Add a preview page, so the editor shows your site and follows what you type. It needs the Drafts and published key. Then enter its address in Studio'),
+      text:
+        s.framework === 'nuxt'
+          ? t('The page above also shows drafts, under /preview, so the editor shows your site and follows what you type. It needs the Drafts and published key. Enter its address in Studio')
+          : t('Add a preview page, so the editor shows your site and follows what you type. It needs the Drafts and published key. Then enter its address in Studio'),
       code: [...previewSnippets(s.framework, s.site), { title: t('Preview URL'), language: 'text', code: previewAddress(s.framework) }],
       action: { id: 'preview', label: t('Set the preview URL') },
     },
@@ -157,11 +160,12 @@ export interface PromptInput {
  *  the keys, never a key. */
 export function agentPrompt(p: PromptInput): string {
   const own = p.framework !== 'other'
-  const { name } = KITS[p.framework]
+  const { name, package: ours, packageGuide } = KITS[p.framework]
   const { site } = p
   const task = own ? `Set up this ${name} site to read content from Resotone.` : 'Set up this site to read content from Resotone.'
   const list = (all: string[]) => all.join(', ') || 'none yet'
-  const code = [...contentSnippets(p.framework, site), ...previewSnippets(p.framework, site)].map((s) => `--- ${s.title}\n${s.code}`).join('\n\n')
+  const commands = appSnippets(p.framework, p.source, site).filter((s) => s.title === TERMINAL)
+  const code = [...commands, ...contentSnippets(p.framework, site), ...previewSnippets(p.framework, site)].map((s) => `--- ${s.title}\n${s.code}`).join('\n\n')
   const start =
     p.source === 'existing' ? 'Work in the current site' : own ? `Create a ${name} app in ./web` : 'Create the site in ./web, in the language the current folder suggests; ask when it suggests none'
   return `${task}
@@ -175,13 +179,13 @@ Context:
 - The schema is at $RESOTONE_URL/delivery/v1/schema, with the header "Authorization: Bearer $RESOTONE_TOKEN"
 ${p.contentTypes.length ? '' : '- The project has no content type yet. Stop and ask me to make one in Studio before you write render components\n'}
 Do this:
-1. ${start}
+1. ${start}${ours ? `, and install ${ours}` : ''}
 2. Read the schema and write one render component per Resotone component
-3. Render pages by slug, with a 404 for missing ones
-4. Add the preview page at /preview/{type}/{slug}, with the bridge in draft mode only: without a token that is valid it answers 404
+3. Render pages by slug, with a 404 for missing ones. Send the visitor of a page that has moved to its new address
+4. ${p.framework === 'nuxt' ? 'Keep /preview/{type}/{slug} for the preview. The package shows the draft there' : 'Add the preview page at /preview/{type}/{slug}'}, with the bridge in draft mode only: without a token that is valid it answers 404
 5. Read the keys from RESOTONE_TOKEN and RESOTONE_PREVIEW_TOKEN, on the server only. Never write them in code, never commit them, never send them to a browser
 
-There is no Resotone package to install. This works against this installation:
+${ours ? `The guide to ${ours}: ${packageGuide}\nThis` : 'There is no Resotone package for this, only HTTP. This'} works against this installation:
 
 ${code}
 

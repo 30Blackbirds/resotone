@@ -1,11 +1,11 @@
-// The code Getting started shows for each framework (US-R301, US-R302): the
-// site reads this installation's delivery API with fetch, and its preview page
-// loads the bridge script this installation serves. No package of ours is
-// named: there is none to install.
+// The code Getting started shows for each framework (US-R301, US-R302). A Nuxt
+// site uses our module, the other frameworks our client, and any other site
+// reads the delivery API itself. packages/starters builds a site of each from
+// this file every night and checks it against a server.
 //
-// What talks to Resotone is one file, the same for every framework except for
-// how it reads a setting; the pages around it are the framework's own. Nothing
-// here can hold a key: `keys` are the only values a setting of that kind gets.
+// What a package does is not written out here: only the site's own pages are.
+// Nothing here can hold a key: `keys` are the only values a setting of that
+// kind gets.
 
 export const FRAMEWORKS = ['nuxt', 'next', 'astro', 'sveltekit', 'other'] as const
 export type Framework = (typeof FRAMEWORKS)[number]
@@ -47,13 +47,47 @@ interface Kit {
   create?: string
   /** What an app needs before it can answer for each visit. */
   prepare?: string
+  /** Our package for it, and that package's guide in docs/. */
+  package?: string
+  packageGuide?: string
 }
 
+const DOCS = 'https://github.com/30blackbirds/resotone/blob/main/docs'
+
 export const KITS: Readonly<Record<Framework, Kit>> = {
-  nuxt: { name: 'Nuxt', guide: 'https://nuxt.com/docs', origin: 'http://localhost:3000', create: 'npm create nuxt@latest web' },
-  next: { name: 'Next.js', guide: 'https://nextjs.org/docs', origin: 'http://localhost:3000', create: 'npx create-next-app@latest web --yes --no-cache-components' },
-  astro: { name: 'Astro', guide: 'https://docs.astro.build', origin: 'http://localhost:4321', create: 'npm create astro@latest web -- --template minimal', prepare: 'npx astro add node' },
-  sveltekit: { name: 'SvelteKit', guide: 'https://svelte.dev/docs/kit', origin: 'http://localhost:5173', create: 'npx sv create web' },
+  nuxt: {
+    name: 'Nuxt',
+    guide: 'https://nuxt.com/docs',
+    origin: 'http://localhost:3000',
+    create: 'npm create nuxt@latest web',
+    package: '@resotone/nuxt',
+    packageGuide: `${DOCS}/nuxt.md`,
+  },
+  next: {
+    name: 'Next.js',
+    guide: 'https://nextjs.org/docs',
+    origin: 'http://localhost:3000',
+    create: 'npx create-next-app@latest web --yes --no-cache-components',
+    package: '@resotone/client',
+    packageGuide: `${DOCS}/client.md#nextjs`,
+  },
+  astro: {
+    name: 'Astro',
+    guide: 'https://docs.astro.build',
+    origin: 'http://localhost:4321',
+    create: 'npm create astro@latest web -- --template minimal',
+    prepare: 'npx astro add node',
+    package: '@resotone/client',
+    packageGuide: `${DOCS}/client.md#astro`,
+  },
+  sveltekit: {
+    name: 'SvelteKit',
+    guide: 'https://svelte.dev/docs/kit',
+    origin: 'http://localhost:5173',
+    create: 'npx sv create web',
+    package: '@resotone/client',
+    packageGuide: `${DOCS}/client.md#sveltekit`,
+  },
   other: { name: '', origin: 'https://www.example.com' },
 }
 
@@ -80,75 +114,47 @@ export function envSnippet(c: SiteContext): Snippet {
   }
 }
 
-/** Step 4: the app itself, when there is none, and its settings. */
+/** Step 4: the app itself when there is none, our package, and the settings. */
 export function appSnippets(f: Framework, source: Source, c: SiteContext): Snippet[] {
-  const { create, prepare } = KITS[f]
+  const { create, prepare, package: ours } = KITS[f]
+  const install = ours && `npm install ${ours}`
   const lines =
     source === 'new'
-      ? [create, create && 'cd web', prepare]
-      : [prepare && '# Only when the site has no adapter for a server yet', prepare]
+      ? [create, create && 'cd web', prepare, install]
+      : [install, prepare && '# Only when the site has no adapter for a server yet', prepare]
   const code = lines.filter(Boolean).join('\n')
   return [...(code ? [{ title: TERMINAL, language: 'bash', code }] : []), envSnippet(c)]
 }
 
 // --- The file that talks to Resotone ---
 
-const STUDIO = 'RESOTONE_STUDIO'
-const SETTINGS = ['RESOTONE_URL', 'RESOTONE_TOKEN', 'RESOTONE_PREVIEW_TOKEN', STUDIO]
+const SETTINGS = { url: 'RESOTONE_URL', key: 'RESOTONE_TOKEN', previewKey: 'RESOTONE_PREVIEW_TOKEN', studio: 'RESOTONE_STUDIO' }
 
-/** Where it lives, and how the framework reads a setting on the server. */
-const CLIENT: Readonly<Record<Exclude<Framework, 'other'>, { file: string; settings: string }>> = {
-  nuxt: { file: 'server/utils/resotone.js', settings: `const { ${SETTINGS.join(', ')} } = process.env` },
-  next: { file: 'lib/resotone.js', settings: `const { ${SETTINGS.join(', ')} } = process.env` },
-  astro: {
-    file: 'src/lib/resotone.js',
-    settings: ["import { getSecret } from 'astro:env/server'", '', `const [${SETTINGS.join(', ')}] = [`, ...SETTINGS.map((s) => `  ${quoted(s)},`), '].map((name) => getSecret(name))'].join('\n'),
-  },
-  sveltekit: { file: 'src/lib/server/resotone.js', settings: `import { ${SETTINGS.join(', ')} } from '$app/env/private'` },
+/** The frameworks that use the client. */
+type ClientFramework = Exclude<Framework, 'nuxt' | 'other'>
+
+/** Where the file lives, and how the framework reads a setting on the server. */
+const CLIENT: Readonly<Record<ClientFramework, { file: string; from?: string; read: (name: string) => string }>> = {
+  next: { file: 'lib/resotone.js', read: (name) => `process.env.${name}` },
+  astro: { file: 'src/lib/resotone.js', from: "import { getSecret } from 'astro:env/server'", read: (name) => `getSecret(${quoted(name)})` },
+  sveltekit: { file: 'src/lib/server/resotone.js', from: `import { ${Object.values(SETTINGS).join(', ')} } from '$app/env/private'`, read: (name) => name },
 }
 
-const readPage = (settings: string, c: SiteContext) => `// Runs on the server only, so no key reaches a browser.
-${settings}
-
-async function read(path, query, key) {
-  if (!RESOTONE_URL) throw new Error('RESOTONE_URL is not set on this server')
-  // Letters, digits, "_", "-" and "/" are all an address of a page can have.
-  if (!/^[\\p{L}\\p{M}\\p{Nd}_/-]+$/u.test(path)) return null
-  const answer = await fetch(\`\${RESOTONE_URL}/delivery/v1/\${path}?\${new URLSearchParams(query)}\`, {
-    headers: { Authorization: \`Bearer \${key}\` },
-  })
-  if (answer.status === 404) return null
-  if (!answer.ok) throw new Error(\`Resotone answered \${answer.status}\`)
-  return answer.json()
+function clientFile(f: ClientFramework): Snippet {
+  const { file, from, read } = CLIENT[f]
+  return js(
+    `// Runs on the server only, so no key reaches a browser.
+import { createClient } from '@resotone/client'
+${from ? `${from}\n` : ''}
+export const resotone = createClient({
+${Object.entries(SETTINGS).map(([option, name]) => `  ${option}: ${read(name)},`).join('\n')}
+})`,
+    file,
+  )
 }
 
-/** The published page with this slug, or null. */
-export function getPage(slug, locale = ${quoted(c.locale)}) {
-  return read(\`${c.type}/\${slug}\`, { locale }, RESOTONE_TOKEN)
-}`
-
-const readDraft = (c: SiteContext) => `// Add this at the end.
-
-/** The draft Studio asks for, or null without a token that is valid. */
-export async function getDraft(type, slug, token, locale) {
-  if (!token) return null
-  return read(\`preview/\${type}/\${slug}\`, { token, locale: locale || ${quoted(c.locale)} }, RESOTONE_PREVIEW_TOKEN).catch((e) => {
-    console.warn(e.message)
-    return null
-  })
-}
-
-export const bridge = {
-  src: \`\${RESOTONE_URL}/bridge/v2/resotone-bridge.js\`,
-  studioOrigin: RESOTONE_STUDIO,
-}`
-
-/** Loads the bridge and hands every change made in Studio to \`onUpdate\`. */
-const startBridge = (from: string, onUpdate: string, indent: string) =>
-  `const script = document.createElement('script')
-script.src = ${from}.src
-script.onload = () => window.ResotoneBridge.init({ studioOrigin: ${from}.studioOrigin, onUpdate: ${onUpdate} })
-document.head.append(script)`.replace(/^/gm, indent)
+/** The type of the page, which is `page` when the code does not say. */
+const ofType = (c: SiteContext) => (c.type === 'page' ? '' : `, { type: ${quoted(c.type)} }`)
 
 /** Redraws a page that is made on the server: with DOM calls, so no text in a
  *  draft is read as markup. */
@@ -167,35 +173,25 @@ const render = `function render(page) {
     document.querySelector('main').replaceChildren(title, ...parts)
   }`
 
-const HEADERS = (studio: string): [string, string][] => [
-  ['Content-Security-Policy', `frame-ancestors ${studio}`],
-  ['Cache-Control', 'no-store'],
-  ['Referrer-Policy', 'no-referrer'],
-]
-const headerLines = (line: (name: string, value: string) => string, studio: string) => HEADERS(studio).map(([n, v]) => line(n, v.includes('${') ? `\`${v}\`` : quoted(v))).join('\n')
-
 // --- The pages of each framework ---
 
 const vue = (code: string, title: string): Snippet => ({ title, language: 'html', code })
 const js = (code: string, title: string): Snippet => ({ title, language: 'javascript', code })
 
-type Pages = { content: (c: SiteContext) => Snippet[]; preview: (c: SiteContext) => Snippet[] }
+type Pages = { content: (c: SiteContext) => Snippet[]; preview: Snippet[] }
 
-const VUE_PAGE = (preview: boolean) => `<template>
-  <main>
-    <h1${preview ? ' data-resotone-path="data.title"' : ''}>{{ page.data.title }}</h1>
-    <!-- Your own component for each _type goes here. -->
-    <section v-for="component in page.components" :key="component._key"${preview ? ' :data-resotone-key="component._key" :data-resotone-component="component._type"' : ''}>
-      <pre>{{ component }}</pre>
-    </section>
-  </main>
-</template>`
+/** What tells Studio what an element shows, on a preview only. JSX, Astro and
+ *  Svelte write it the same way. */
+const marks = (preview: boolean) => ({
+  title: preview ? " {...attrs({ path: 'data.title' })}" : '',
+  part: preview ? ' {...attrs({ key: component._key, component: component._type })}' : '',
+})
 
 const JSX_PAGE = (preview: boolean) => `<main>
-      <h1${preview ? ' data-resotone-path="data.title"' : ''}>{page.data.title}</h1>
+      <h1${marks(preview).title}>{page.data.title}</h1>
       {/* Your own component for each _type goes here. */}
       {page.components?.map((component) => (
-        <section key={component._key}${preview ? ' data-resotone-key={component._key} data-resotone-component={component._type}' : ''}>
+        <section key={component._key}${marks(preview).part}>
           <pre>{JSON.stringify(component, null, 2)}</pre>
         </section>
       ))}
@@ -206,45 +202,60 @@ const JSX_PAGE = (preview: boolean) => `<main>
 const NEXT_CACHE = `// Only when next.config has cacheComponents. A missing page then has the status 200:
 // export const instant = false`
 
-const ASTRO_PAGE = (preview: boolean) => `<main>
-  <h1${preview ? ' data-resotone-path="data.title"' : ''}>{page.data.title}</h1>
+const ASTRO_PAGE = (preview: boolean) => `<main${preview ? ' data-bridge={JSON.stringify(resotone.bridge())}' : ''}>
+  <h1${marks(preview).title}>{page.data.title}</h1>
   <!-- Your own component for each _type goes here. -->
   {page.components?.map((component) => (
-    <section${preview ? ' data-resotone-key={component._key} data-resotone-component={component._type}' : ''}>
+    <section${marks(preview).part}>
       <pre>{JSON.stringify(component, null, 2)}</pre>
     </section>
   ))}
 </main>`
 
 const SVELTE_PAGE = (preview: boolean) => `<main>
-  <h1${preview ? ' data-resotone-path="data.title"' : ''}>{page.data.title}</h1>
+  <h1${marks(preview).title}>{page.data.title}</h1>
   <!-- Your own component for each _type goes here. -->
   {#each page.components as component (component._key)}
-    <section${preview ? ' data-resotone-key={component._key} data-resotone-component={component._type}' : ''}>
+    <section${marks(preview).part}>
       <pre>{JSON.stringify(component, null, 2)}</pre>
     </section>
   {/each}
 </main>`
 
+const MOVED = '// The page has moved: send the visitor on. It can move back, so nobody keeps this answer.'
+
 const PAGES: Readonly<Record<Exclude<Framework, 'other'>, Pages>> = {
   nuxt: {
     content: (c) => [
       js(
-        `export default defineEventHandler(async (event) => {
-  const page = await getPage(getRouterParam(event, 'slug', { decode: true }))
-  if (!page) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
-  return page
+        `// Keep what nuxt.config.ts has already.
+export default defineNuxtConfig({
+  modules: ['@resotone/nuxt'],
+  // Every content type the site shows, such as [${quoted(c.type)}, ${quoted(c.type === 'post' ? 'page' : 'post')}].
+  // Anybody can read all fields of what is published in them.
+  resotone: { types: [${quoted(c.type)}] },
 })`,
-        'server/api/page/[...slug].get.js',
+        'nuxt.config.ts',
       ),
       vue(
         `<script setup>
-const slug = [useRoute().params.slug].flat().filter(Boolean).join('/') || ${quoted(c.slug)}
-const { data: page, error } = await useFetch(\`/api/page/\${slug}\`)
-if (error.value) throw createError({ statusCode: error.value.statusCode, fatal: true })
+const { path } = useRoute()
+const page = await useResotonePage(path === '/' ? ${quoted(`/${c.slug}`)} : path${ofType(c)})
 </script>
 
-${VUE_PAGE(false)}`,
+<template>
+  <main>
+    <h1 v-bind="resotoneAttrs({ path: 'data.title' })">{{ page.data.title }}</h1>
+    <!-- Your own component for each _type goes here. -->
+    <section
+      v-for="component in page.components"
+      :key="component._key"
+      v-bind="resotoneAttrs({ key: component._key, component: component._type })"
+    >
+      <pre>{{ component }}</pre>
+    </section>
+  </main>
+</template>`,
         'app/pages/[...slug].vue',
       ),
       vue(
@@ -254,50 +265,27 @@ ${VUE_PAGE(false)}`,
         'app/app.vue',
       ),
     ],
-    preview: () => [
-      js(
-        `export default defineEventHandler(async (event) => {
-  const { token, locale } = getQuery(event)
-  setResponseHeader(event, 'Cache-Control', 'no-store')
-  const page = await getDraft(getRouterParam(event, 'type'), getRouterParam(event, 'slug', { decode: true }), token, locale)
-  if (!page) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
-  return { page, bridge }
-})`,
-        'server/api/preview/[type]/[...slug].get.js',
-      ),
-      vue(
-        `<script setup>
-const route = useRoute()
-const { data, error } = await useFetch(\`/api\${route.path}\`, { query: route.query })
-if (error.value) throw createError({ statusCode: error.value.statusCode, fatal: true })
-
-// Only Studio may show this page in a frame, and nobody keeps a copy.
-${headerLines((n, v) => `useResponseHeader(${quoted(n)}).value = ${v}`, '${data.value.bridge.studioOrigin}')}
-
-const page = ref(data.value.page)
-onMounted(() => {
-${startBridge('data.value.bridge', '(changed) => (page.value = changed)', '  ')}
-})
-</script>
-
-${VUE_PAGE(true)}`,
-        'app/pages/preview/[type]/[...slug].vue',
-      ),
-    ],
+    // The module shows a draft in the page above, and sets the headers.
+    preview: [],
   },
   next: {
     content: (c) => [
       js(
         `// Delete app/page.tsx: this page answers for "/" too.
-import { notFound } from 'next/navigation'
-import { getPage } from '@/lib/resotone'
+import { notFound, permanentRedirect } from 'next/navigation'
+import { resotone } from '@/lib/resotone'
 
 ${NEXT_CACHE}
 
-export default async function Page({ params }) {
-  const { slug = [${quoted(c.slug)}] } = await params
-  const page = await getPage(slug.map(decodeURIComponent).join('/'))
+export default async function Page({ params, searchParams }) {
+  const slug = (await params).slug?.map(decodeURIComponent).join('/')
+  const page = await resotone.page(slug ?? ${quoted(c.slug)}${ofType(c)})
   if (!page) notFound()
+  if (slug && page.slug !== slug) {
+    ${MOVED}
+    const query = Object.entries(await searchParams).flatMap(([name, value]) => [value].flat().map((v) => [name, v]))
+    permanentRedirect(\`/\${encodeURI(page.slug)}\${query.length ? \`?\${new URLSearchParams(query)}\` : ''}\`)
+  }
   return (
     ${JSX_PAGE(false)}
   )
@@ -305,10 +293,10 @@ export default async function Page({ params }) {
         'app/[[...slug]]/page.js',
       ),
     ],
-    preview: () => [
+    preview: [
       js(
         `import { notFound } from 'next/navigation'
-import { bridge, getDraft } from '@/lib/resotone'
+import { resotone } from '@/lib/resotone'
 import Preview from './preview'
 
 ${NEXT_CACHE}
@@ -316,21 +304,20 @@ ${NEXT_CACHE}
 export default async function Page({ params, searchParams }) {
   const { type, slug } = await params
   const { token, locale } = await searchParams
-  const page = await getDraft(type, slug.map(decodeURIComponent).join('/'), token, locale)
+  const page = await resotone.draft({ type, slug: slug.map(decodeURIComponent), token, locale })
   if (!page) notFound()
-  return <Preview draft={page} bridge={bridge} />
+  return <Preview draft={page} bridge={resotone.bridge()} />
 }`,
         'app/preview/[type]/[...slug]/page.js',
       ),
       js(
         `'use client'
 import { useEffect, useState } from 'react'
+import { attrs, start } from '@resotone/client/bridge'
 
 export default function Preview({ draft, bridge }) {
   const [page, setPage] = useState(draft)
-  useEffect(() => {
-${startBridge('bridge', 'setPage', '    ')}
-  }, [bridge])
+  useEffect(() => start({ ...bridge, onUpdate: setPage }), [bridge])
   return (
     ${JSX_PAGE(true)}
   )
@@ -338,18 +325,17 @@ ${startBridge('bridge', 'setPage', '    ')}
         'app/preview/[type]/[...slug]/preview.js',
       ),
       js(
-        `// Add this to nextConfig. Only Studio may show the preview in a frame, and nobody keeps a copy.
-async headers() {
-  return [
-    {
-      source: '/preview/:path*',
-      headers: [
-${headerLines((n, v) => `        { key: ${quoted(n)}, value: ${v} },`, `\${process.env.${STUDIO}}`)}
-      ],
-    },
-  ]
-},`,
-        'next.config.ts',
+        `// Only Studio may show the preview in a frame, and nobody keeps a copy.
+// Before Next.js 16 this file is middleware.js, and its function middleware.
+import { NextResponse } from 'next/server'
+import { resotone } from '@/lib/resotone'
+
+export const config = { matcher: '/preview/:path*' }
+
+export function proxy() {
+  return NextResponse.next({ headers: resotone.previewHeaders() })
+}`,
+        'proxy.js',
       ),
     ],
   },
@@ -358,41 +344,49 @@ ${headerLines((n, v) => `        { key: ${quoted(n)}, value: ${v} },`, `\${proce
       vue(
         `---
 // Delete src/pages/index.astro: this page answers for "/" too.
-import { getPage } from '../lib/resotone'
+import { resotone } from '../lib/resotone'
 
 export const prerender = false // read for each visit
 
-const page = await getPage(Astro.params.slug || ${quoted(c.slug)})
+const { slug } = Astro.params
+const page = await resotone.page(slug || ${quoted(c.slug)}${ofType(c)})
 if (!page) return new Response('Page not found', { status: 404 })
+if (slug && page.slug !== slug) {
+  ${MOVED}
+  const headers = { Location: \`/\${encodeURI(page.slug)}\${Astro.url.search}\`, 'Cache-Control': 'no-cache' }
+  return new Response(null, { status: 301, headers })
+}
 ---
 
 ${ASTRO_PAGE(false)}`,
         'src/pages/[...slug].astro',
       ),
     ],
-    preview: () => [
+    preview: [
       vue(
         `---
-import { bridge, getDraft } from '../../../lib/resotone'
+import { attrs } from '@resotone/client/bridge'
+import { resotone } from '../../../lib/resotone'
 
 export const prerender = false
 
 const { type, slug } = Astro.params
 const query = Astro.url.searchParams
-const page = await getDraft(type, slug, query.get('token'), query.get('locale'))
-if (!page) return new Response('Page not found', { status: 404 })
+const page = await resotone.draft({ type, slug, token: query.get('token'), locale: query.get('locale') })
 
 // Only Studio may show this page in a frame, and nobody keeps a copy.
-${headerLines((n, v) => `Astro.response.headers.set(${quoted(n)}, ${v})`, '${bridge.studioOrigin}')}
-const { studioOrigin } = bridge
+const headers = resotone.previewHeaders()
+if (!page) return new Response('Open the preview from Studio', { status: 404, headers })
+for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value)
 ---
 
 ${ASTRO_PAGE(true)}
-<script is:inline src={bridge.src}></script>
-<script is:inline define:vars={{ studioOrigin }}>
+<script>
+  import { start } from '@resotone/client/bridge'
+
   // Draws the page again for each change made in Studio.
   ${render}
-  ResotoneBridge.init({ studioOrigin, onUpdate: render })
+  start({ ...JSON.parse(document.querySelector('main').dataset.bridge), onUpdate: render })
 </script>`,
         'src/pages/preview/[type]/[...slug].astro',
       ),
@@ -404,18 +398,24 @@ ${ASTRO_PAGE(true)}
         `import { defineEnvVars } from '@sveltejs/kit/env'
 
 export const variables = defineEnvVars({
-${SETTINGS.map((s) => `  ${s}: {},`).join('\n')}
+${Object.values(SETTINGS).map((s) => `  ${s}: {},`).join('\n')}
 })`,
         'src/env.ts',
       ),
       js(
         `// Delete src/routes/+page.svelte: this page answers for "/" too.
-import { error } from '@sveltejs/kit'
-import { getPage } from '../../lib/server/resotone'
+import { error, redirect } from '@sveltejs/kit'
+import { resotone } from '../../lib/server/resotone'
 
-export async function load({ params }) {
-  const page = await getPage(params.slug || ${quoted(c.slug)})
+export async function load({ params, url, setHeaders }) {
+  const { slug } = params
+  const page = await resotone.page(slug || ${quoted(c.slug)}${ofType(c)})
   if (!page) error(404, 'Page not found')
+  if (slug && page.slug !== slug) {
+    ${MOVED}
+    setHeaders({ 'Cache-Control': 'no-cache' })
+    redirect(301, \`/\${encodeURI(page.slug)}\${url.search}\`)
+  }
   return { page }
 }`,
         'src/routes/[...slug]/+page.server.js',
@@ -430,33 +430,30 @@ ${SVELTE_PAGE(false)}`,
         'src/routes/[...slug]/+page.svelte',
       ),
     ],
-    preview: () => [
+    preview: [
       js(
         `import { error } from '@sveltejs/kit'
-import { bridge, getDraft } from '../../../../lib/server/resotone'
+import { resotone } from '../../../../lib/server/resotone'
 
 export async function load({ params, url, setHeaders }) {
-  const query = url.searchParams
-  const page = await getDraft(params.type, params.slug, query.get('token'), query.get('locale'))
-  if (!page) error(404, 'Page not found')
   // Only Studio may show this page in a frame, and nobody keeps a copy.
-  setHeaders({
-${headerLines((n, v) => `    ${quoted(n)}: ${v},`, '${bridge.studioOrigin}')}
-  })
-  return { page, bridge }
+  setHeaders(resotone.previewHeaders())
+  const query = url.searchParams
+  const page = await resotone.draft({ ...params, token: query.get('token'), locale: query.get('locale') })
+  if (!page) error(404, 'Open the preview from Studio')
+  return { page, bridge: resotone.bridge() }
 }`,
         'src/routes/preview/[type]/[...slug]/+page.server.js',
       ),
       vue(
         `<script>
   import { onMount } from 'svelte'
+  import { attrs, start } from '@resotone/client/bridge'
 
   let { data } = $props()
   let changed = $state.raw(null)
   const page = $derived(changed ?? data.page)
-  onMount(() => {
-${startBridge('data.bridge', '(next) => (changed = next)', '    ')}
-  })
+  onMount(() => start({ ...data.bridge, onUpdate: (next) => (changed = next) }))
 </script>
 
 ${SVELTE_PAGE(true)}`,
@@ -476,17 +473,16 @@ const curl = (address: string, key: string): Snippet => ({
 /** Step 5: fetch a page and show it. */
 export function contentSnippets(f: Framework, c: SiteContext): Snippet[] {
   if (f === 'other') return [curl(`${c.type}/${slugPath(c.slug)}?locale=${encodeURIComponent(c.locale)}`, 'RESOTONE_TOKEN')]
-  const { file, settings } = CLIENT[f]
-  return [js(readPage(settings, c), file), ...PAGES[f].content(c)]
+  return [...(f === 'nuxt' ? [] : [clientFile(f)]), ...PAGES[f].content(c)]
 }
 
-/** Step 6: the page Studio shows beside the editor. */
+/** Step 6: the page Studio shows beside the editor. Empty when step 5 has it. */
 export function previewSnippets(f: Framework, c: SiteContext): Snippet[] {
-  if (f !== 'other') return [js(readDraft(c), CLIENT[f].file), ...PAGES[f].preview(c)]
+  if (f !== 'other') return PAGES[f].preview
   return [
     // Studio fills in the type, the slug, the token and the language.
     curl('preview/$TYPE/$SLUG?token=$TOKEN&locale=$LOCALE', 'RESOTONE_PREVIEW_TOKEN'),
-    { title: 'HTTP', language: 'text', code: HEADERS(c.studio).map(([n, v]) => `${n}: ${v}`).join('\n') },
+    { title: 'HTTP', language: 'text', code: `Content-Security-Policy: frame-ancestors ${c.studio}\nCache-Control: no-store\nReferrer-Policy: no-referrer` },
     vue(
       `<!-- In the page of /preview, after <main> -->
 <script src="${c.url}/bridge/v2/resotone-bridge.js"></script>

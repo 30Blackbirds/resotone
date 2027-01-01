@@ -6,7 +6,8 @@ works with Nuxt, Next.js, Astro, SvelteKit and anything else that runs JavaScrip
 For Nuxt there is [a module](nuxt.md) that also makes the routes and the preview page.
 
 Its [README](../packages/client/README.md) shows each call with an example. This page is about
-putting it into a site.
+putting it into a site. **Getting started** in Studio shows every file of a site in Next.js, Astro
+and SvelteKit, filled in for your project.
 
 - [Install it](#install-it)
 - [What goes where](#what-goes-where)
@@ -15,6 +16,9 @@ putting it into a site.
 - [Languages](#languages)
 - [When Resotone does not answer](#when-resotone-does-not-answer)
 - [The preview page](#the-preview-page)
+- [Next.js](#nextjs)
+- [Astro](#astro)
+- [SvelteKit](#sveltekit)
 - [What it does not do](#what-it-does-not-do)
 
 ## Install it
@@ -70,7 +74,10 @@ Astro and SvelteKit, not `[slug]`. Hand `page()` the address as one text or as i
 must be decoded: Next.js hands them over encoded, so use `slug.map(decodeURIComponent)` there.
 
 Compare `page.slug` with the address, and send the visitor on when they differ. That keeps the old
-addresses of a page that has moved working.
+addresses of a page that has moved working. Use a permanent redirect, so a search engine learns the
+new address, with `Cache-Control: no-cache`: the page can move back, and a browser would otherwise
+never ask again. Keep the query of the address, and begin the new one with a single `/`, so the
+visitor stays on your site.
 
 ## Draw the components
 
@@ -145,6 +152,39 @@ export async function statusOf(slug: string): Promise<number> {
 5. Set the address in **Project settings > Preview**.
 
 `start` never throws. When the preview is not connected, the browser's console says why.
+
+## Next.js
+
+- Read pages in a server component. The preview has two parts: a server component that calls
+  `draft()` and `bridge()`, and a client component (`'use client'`) that calls `start` in `useEffect`.
+- A component cannot set headers. `previewHeaders()` is sent from `proxy.js`, for `/preview/:path*`.
+  Before Next.js 16 that file is `middleware.js`, and its function `middleware`.
+- `permanentRedirect` answers 308 and not 301. For a page that is read for each visit, Next.js sends
+  `no-cache` itself. It does not keep the query, so add `searchParams` to the address.
+- With `cacheComponents` in `next.config`, a page that is read for each visit needs
+  `export const instant = false`, and a missing page then has the status 200.
+- An error that `page()` throws becomes a 500.
+
+## Astro
+
+- Pages are built once unless you say otherwise. Put `export const prerender = false` in each page
+  that reads from Resotone, and add an adapter for where the site runs, such as
+  `npx astro add node`.
+- Read the keys with `getSecret` from `astro:env/server`. It reads them when the site runs, so they
+  are not in the build.
+- Import `@resotone/client/bridge` in a `<script>` without attributes, which Astro builds for the
+  browser. Hand it what `bridge()` gave in a `data-` attribute.
+- An error that `page()` throws becomes a 500.
+
+## SvelteKit
+
+- Read pages in `+page.server.js`, and keep the file with the keys in `src/lib/server`, which
+  SvelteKit refuses to send to a browser.
+- Name the settings in `src/env.ts`, and import them from `$app/env/private`.
+- Call `setHeaders` before `error` or `redirect`, which end the function.
+- Call `start` in `onMount` and return what it gives, so it stops when the page is left.
+- The adapter depends on where the site runs. See SvelteKit's own guide.
+- An error that `page()` throws becomes a 500.
 
 ## What it does not do
 

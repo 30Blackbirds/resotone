@@ -88,13 +88,22 @@ Then('I can select the version at the foot of the Help menu', async ({ page }) =
 /** The code of a step, by the number of the step. */
 const codeOf = (page: Page, step: number) => guide(page).getByRole('listitem').filter({ has: page.getByRole('heading', { name: new RegExp(`^${step}\\. `) }) }).locator('pre').allInnerTexts()
 
-/** What runs in the place of the framework: how it gives a setting to the code. */
+/** What runs in the place of the framework: how it gives a setting to the code, and our package from its source. */
 const withoutFramework = (code: string) =>
   code
     .replace(/^import \{ getSecret \} from 'astro:env\/server'$/m, 'const getSecret = (name) => process.env[name]')
     .replace(/^import (\{.*\}) from '\$app\/env\/private'$/m, 'const $1 = process.env')
+    .replace("'@resotone/client'", JSON.stringify(new URL('../../../packages/client/src/index.ts', import.meta.url).href))
 
-Then('the code for every framework gets the published page and, with a token, its draft', async ({ page, world }) => {
+Then('the code for Nuxt installs our module and shows the pages of the type', async ({ page }) => {
+  await guide(page).getByRole('button', { name: 'Nuxt', exact: true }).click()
+  expect((await codeOf(page, 4))[0]).toMatch(/^npm install @resotone\/nuxt$/m)
+  const [config, shown] = await codeOf(page, 5)
+  expect(config).toContain(`resotone: { types: ['${TYPE}'] }`)
+  expect(shown).toContain('await useResotonePage(')
+})
+
+Then('the code for the other frameworks gets the published page and, with a token, its draft', async ({ page, world }) => {
   const { inst, s, p } = project(world)
   const pageSlug = slug(subject(world).title, world.tag)
   const [published, preview, { token }] = await Promise.all([
@@ -104,7 +113,8 @@ Then('the code for every framework gets the published page and, with a token, it
   ])
   const folder = await mkdtemp(join(tmpdir(), 'resotone-start-'))
   try {
-    for (const framework of FRAMEWORKS) {
+    // A file of Nuxt runs in Nuxt only: packages/ builds that site, and every night one of each framework.
+    for (const framework of FRAMEWORKS.filter((f) => f !== 'nuxt')) {
       await guide(page).getByRole('button', { name: KITS[framework].name || 'Other', exact: true }).click()
       const settings = Object.fromEntries(
         (await codeOf(page, 4)).at(-1)!.split('\n').filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
@@ -127,10 +137,10 @@ Then('the code for every framework gets the published page and, with a token, it
         const ask = `
 const [type, slug, token] = process.argv.slice(2)
 console.log(JSON.stringify({
-  page: await getPage(slug), draft: await getDraft(type, slug, token), none: await getPage('no-such-page'),
-  closed: [await getDraft(type, slug), await getDraft(type, slug, 'made.up'), await getPage('../../../api/v1/me')].find((x) => x !== null) ?? null,
+  page: await resotone.page(slug, { type }), draft: await resotone.draft({ type, slug, token }), none: await resotone.page('no-such-page', { type }),
+  closed: [await resotone.draft({ type, slug }), await resotone.draft({ type, slug, token: 'made.up' }), await resotone.page('../../../api/v1/me')].find((x) => x !== null) ?? null,
 }))`
-        await writeFile(file, withoutFramework([content.find((c) => c.includes('getPage(slug'))!, draft[0]!].join('\n\n')) + ask)
+        await writeFile(file, withoutFramework(content.find((c) => c.includes('createClient('))!) + ask)
         got = JSON.parse((await run(process.execPath, [file, TYPE, pageSlug, token], { env })).stdout)
       }
       expect(got.page.data.summary, framework).toBe(SUMMARY)

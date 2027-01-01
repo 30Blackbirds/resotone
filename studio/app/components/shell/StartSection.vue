@@ -81,6 +81,15 @@ const sources = computed(() => [
   { value: 'existing', label: t('Existing site') },
 ])
 
+/** Our guide to the package, and the framework's own. */
+const guides = computed(() => {
+  const { name, guide, package: ours, packageGuide } = KITS[framework.value]
+  return [
+    { label: t('Guide to {name}', { name: ours ?? '' }), href: packageGuide },
+    { label: t('{framework} guide', { framework: name }), href: guide },
+  ].filter((g): g is typeof g & { href: string } => !!g.href)
+})
+
 // --- What can be done ---
 
 function toggle(step: Step, on: boolean) {
@@ -146,9 +155,9 @@ const codeLabels = (s: Pick<Snippet, 'title'>) => ({
             {{ f === 'other' ? t('Other') : KITS[f].name }}
           </button>
         </div>
-        <a v-if="KITS[framework].guide" class="st__guide" :href="KITS[framework].guide" target="_blank" rel="noopener noreferrer">
-          {{ t('{framework} guide', { framework: KITS[framework].name }) }} <GTIcon name="external-link" size="sm" />
-        </a>
+        <div v-if="guides.length" class="st__guides">
+          <a v-for="g in guides" :key="g.href" class="st__guide" :href="g.href" target="_blank" rel="noopener noreferrer">{{ g.label }} <GTIcon name="external-link" size="sm" /></a>
+        </div>
       </div>
 
       <GTTabPanel v-for="v in views" :id="v.id" :key="v.id">
@@ -246,8 +255,13 @@ const codeLabels = (s: Pick<Snippet, 'title'>) => ({
   flex-wrap: wrap;
   gap: 4px;
 }
-.st__guide {
+.st__guides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   margin-left: auto;
+}
+.st__guide {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -332,7 +346,7 @@ const codeLabels = (s: Pick<Snippet, 'title'>) => ({
     grid-area: auto / 2;
     margin-top: 12px;
   }
-  .st__guide {
+  .st__guides {
     margin-left: 0;
   }
 }
