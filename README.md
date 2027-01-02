@@ -132,19 +132,28 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   when you want one ([asset storage](#asset-storage)).
 - **Yours.** AGPL-3.0, no seat pricing, no request quota. Data lives in your Postgres.
 
+### Start a website
+
+[`examples/nuxt-grundtone`](examples/nuxt-grundtone/README.md) is a small website to copy and go on
+from: a page made of blocks, menus, two languages and a live preview in Studio. It is made with
+[Nuxt](docs/nuxt.md). Any other site uses [the client](docs/client.md) or the REST API.
+
+**Works well with [Grundtone](https://docs.grundtone.dev)**, an open source set of Vue components.
+Studio is built with it, and the example uses it. Resotone does not need it.
+
 ## Is it ready?
 
 The version number cannot say when Resotone is ready to rely on, so this list does.
 
 | # | Capability | Today |
 | --- | --- | --- |
-| 1 | Clone it, run one command, and reach a working editor and API, with no registry account. | **Yes.** It builds from source, and CI boots it from a clean clone. Published images also exist, for amd64 only. |
+| 1 | Clone it, run one command, and reach a working editor and API, with no registry account. | **Yes.** It builds from source, and CI boots it from a clean clone. Published images also exist, for amd64 and arm64. |
 | 2 | Editors log in through any standard OpenID Connect provider, with six roles and a single-tenant mode. | **Yes, for two providers.** CI logs in through Dex; the authors run BetterAuth. Others are untested. |
-| 3 | Write in an English editor: rich text, blocks and media, then draft, preview, publish, history, rollback and a bin. | **Partly.** All of it works in English or Danish, but reference fields ask for a raw id, and the rich text editor is an interim one. |
-| 4 | Define your own content types. | **Partly.** Each project has its own components, stored in the database and changed through the API at once, with no rebuild. Studio's screens for them are not built yet. |
-| 5 | A site or app reads published content over a documented REST API, with locales, ETags and preview. | **Yes, with limits.** Nested expansion only works for the `course` type. Lists page with a cursor, 200 documents at most per page. |
+| 3 | Write in an English editor: rich text, blocks and media, then draft, preview, publish, history, rollback and a bin. | **Yes.** All of it works in English or Danish. |
+| 4 | Define your own content types. | **Yes.** Each project has its own components, stored in the database. You change them on the Components screen in Studio or through the API, at once and with no rebuild. |
+| 5 | A site or app reads published content over a documented REST API, with locales, ETags and preview. | **Yes, with limits.** One request expands references four levels deep and 500 documents at most. Lists page with a cursor, 200 documents at most per page. |
 | 6 | Tenants are isolated by the database, and CI proves it on every change. | **Yes.** See [Tenant isolation](#tenant-isolation). |
-| 7 | The authors run the same public release that you do. | **Not yet.** The authors' production is on an older 1.x release; the OpenID Connect editor login from 2.0 onward has not run there yet. |
+| 7 | The authors run the same public release that you do. | **Yes, since 2027-01-02.** The authors' production runs 5.23.0, and its editors sign in through OpenID Connect. A completed sign-in there is not confirmed yet. |
 | 8 | The basics for trusting a project: licence, security policy, contributor agreement, signed images with an SBOM, and docs that match the code. | **Yes.** The contributor agreement is a required check. |
 
 ## Self-hosting in production
@@ -156,11 +165,10 @@ environment, never from a file in an image.
 ### Use the published images
 
 The images `ghcr.io/30blackbirds/resotone` (API) and `ghcr.io/30blackbirds/resotone-studio`
-(editor) are public, so no login is needed. They are built for **amd64 only**: on Apple
-Silicon or another arm64 machine, build from source as above.
+(editor) are public, so no login is needed. They are built for amd64 and arm64.
 
 ```bash
-export RESONANS_VERSION=3.6.6   # the tag has no "v"
+export RESONANS_VERSION=5.23.0   # the tag has no "v"
 docker compose pull
 docker compose up -d --no-build
 ```
@@ -2128,7 +2136,8 @@ Copyright (C) 2026 The Resonans Authors. Published by **30blackbirds**, the trad
 Asp Productions ApS (CVR 36708077, Denmark). Licensed under the
 [GNU AGPL-3.0](LICENSE) — [NOTICE](NOTICE) says why the holder is the authors and not the
 company. The npm packages in
-[`packages/`](packages) are the exception: they are [MIT](packages/LICENSE).
+[`packages/`](packages) and the starter site in [`examples/nuxt-grundtone/`](examples/nuxt-grundtone)
+are the exception: they are [MIT](packages/LICENSE).
 
 If you modify Resotone and offer it to users over a network, §13 says those users are
 entitled to your source. Set `RESONANS_SOURCE_URL` to your repository and `/healthz` will

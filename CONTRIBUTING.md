@@ -137,6 +137,12 @@ nothing to do with it. Run it when you change those files or a package. `starter
 every night, and by hand (`gh workflow run starter-sites.yml`). A night that does not pass opens an
 issue. The log names the version of everything the site was made with.
 
+`examples/nuxt-grundtone` is a starter site people copy. Its pure parts are tested with `pnpm test`
+(`packages/starters/example`). `pnpm test:example` copies the folder, installs our package from its file,
+runs the setup twice, builds the site and uses it against the real server and in Chromium, in less than
+a minute. It needs the same as `pnpm test:starters`. `example-site.yml` runs it on a pull request that
+touches the example, a package or the bridge, and every night.
+
 ## The one rule that is really ours
 
 **A test that passes is not yet evidence.** Before you claim a guard works, break the
@@ -203,8 +209,8 @@ behaviour is loud instead of invisible.
 
 Resotone is [AGPL-3.0](LICENSE); the copyright is held by the authors of the work, not by
 the company that publishes it — [NOTICE](NOTICE) explains why. Everything published here is,
-and stays, AGPL-3.0, except the npm packages in `packages/`, which are
-[MIT](packages/LICENSE); that is not what the paragraph below is about.
+and stays, AGPL-3.0, except the npm packages in `packages/` and the starter site in
+`examples/nuxt-grundtone/`, which are [MIT](packages/LICENSE); that is not what the paragraph below is about.
 
 **Outside contributions need a signed contributor licence agreement.** The agreement is
 [legal/individual-cla.md](legal/individual-cla.md) (version `cla-2.0`). **No lawyer has
