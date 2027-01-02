@@ -12,7 +12,11 @@
 #     no secrets at all, so it cannot read SONAR_TOKEN. The scan step is then
 #     skipped and the last step SAYS so, rather than going green on nothing.
 #   · every action is pinned to a 40-hex commit, checked against its tag;
-#   · the token is read-only for the repository (`permissions` below).
+#   · the token is read-only for the repository (`permissions` below);
+#   · SONAR_TOKEN is in the environment of the two steps that use it, and of the
+#     one that looks whether it is there. Not of the steps that run tests;
+#   · no cache is read: other workflows on main run code that came to npm the
+#     same day, and such code could write one.
 #
 # Repository secrets, not an environment with a branch policy: a policy that
 # only admits main would withhold the secrets from every PR run, and the scan
@@ -44,12 +48,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
-    # Job-level `env`, not only on the scanner step: the `secrets` context is
-    # not allowed in a step's `if:`, so the values are lifted here to be tested.
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-
     # The Go coverage includes the integration cells, so they need the same
     # Postgres the `Tenant isolation` job uses (same tag and digest).
     services:
@@ -68,22 +66,33 @@ jobs:
           --health-retries 20
 
     steps:
+      # The `secrets` context is not allowed in a step's `if:`.
+      - name: Look whether the secrets are there
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_HOST_URL" ]; then echo "ready=true"; else echo "ready=false"; fi >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Sonar uses the history to decide what is NEW code in a change. With
           # a shallow clone everything looks new.
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
       # ── Go: one profile, unit AND integration cells ─────────────────────
       # -tags=integration compiles the //go:build integration cells in with the
       # unit tests of the same packages, so content/media/settings/app are
       # measured with their database (their unit-only numbers are ceilings).
       # -json goes to the test report Sonar reads; -coverprofile to coverage.
+      # The report holds all output, so what failed is printed from it.
       - name: Go tests with coverage (unit + integration)
         env:
           GOTOOLCHAIN: local
@@ -93,7 +102,13 @@ jobs:
           set -euo pipefail
           v="$(awk '/^go [0-9]/ {print $2; exit}' go.mod)"
           test "$(go env GOVERSION)" = "go${v}" || { echo "running $(go env GOVERSION), go.mod says go${v}"; exit 1; }
-          go test -tags=integration -count=1 -coverprofile=coverage.out -covermode=atomic -json ./... > go-test-report.json
+          go test -tags=integration -count=1 -coverprofile=coverage.out -covermode=atomic -json ./... > go-test-report.json || {
+            jq -rs '
+              (map(select(.Action == "fail") | {key: "\(.Package) \(.Test)", value: true}) | from_entries) as $failed
+              | .[] | select(.Action == "build-output" or (.Action == "output" and $failed["\(.Package) \(.Test)"])) | .Output | rtrimstr("\n")
+            ' go-test-report.json
+            exit 1
+          }
 
       # ── Studio: vitest with lcov ────────────────────────────────────────
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -104,10 +119,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          cache: pnpm
-          cache-dependency-path: |
-            studio/pnpm-lock.yaml
-            packages/pnpm-lock.yaml
+          package-manager-cache: false
 
       - name: Studio install
         working-directory: studio
@@ -168,13 +180,18 @@ jobs:
       # skipped JOB reports no status, and should this check ever become
       # required, those PRs would wait forever for it.
       - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v8.3.0 → sonar-scanner 8.1.0.6389
-        if: ${{ env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != '' }}
+        if: ${{ steps.sonar.outputs.ready == 'true' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 
       # The gate says HOW MANY findings, not WHICH; the detail is behind the
       # token that only exists here. Diagnostic, never blocking.
       - name: Print the Sonar findings in the log
-        if: ${{ always() && github.event_name == 'pull_request' && env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != '' }}
+        if: ${{ always() && github.event_name == 'pull_request' && steps.sonar.outputs.ready == 'true' }}
         env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           # Same key as sonar-project.properties.
           SONAR_PROJECT_KEY: 30blackbirds_resotone
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -183,7 +200,7 @@ jobs:
       # Not decoration: without it, a green check on a fork's PR cannot be told
       # apart from a clean analysis.
       - name: Explain when the analysis was skipped
-        if: ${{ env.SONAR_TOKEN == '' || env.SONAR_HOST_URL == '' }}
+        if: ${{ steps.sonar.outputs.ready != 'true' }}
         run: |
           echo "::notice::SonarQube skipped — SONAR_TOKEN/SONAR_HOST_URL are empty (a fork's PR, Dependabot, or the secrets are not set yet)."
           echo "::notice::Green here means 'not analysed', NOT 'analysed with no findings'."
