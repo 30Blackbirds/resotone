@@ -139,7 +139,8 @@ from: a page made of blocks, menus, two languages and a live preview in Studio. 
 [Nuxt](docs/nuxt.md). Any other site uses [the client](docs/client.md) or the REST API.
 
 **Works well with [Grundtone](https://docs.grundtone.dev)**, an open source set of Vue components.
-Studio is built with it, and the example uses it. Resotone does not need it.
+Studio is built with it, and the example uses it. Resotone does not need it. Grundtone's own guide is
+[Grundtone with a CMS](https://docs.grundtone.dev/guide/cms.html).
 
 ## Is it ready?
 
