@@ -36,20 +36,19 @@ export async function startServer(dir: string) {
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   let log = ''
-  const server = spawn(program, {
-    cwd: dir,
-    env: {
-      PATH: process.env.PATH,
-      NODE_ENV: 'development',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      PUBLIC_URL: url,
-      DATABASE_URL: database.url,
-      RESONANS_DEV_AUTH: '1',
-      RESONANS_PREVIEW_SECRET: randomUUID(),
-      RESONANS_DEFAULT_LOCALE: 'en',
-    },
-  })
+  const env = {
+    PATH: process.env.PATH,
+    NODE_ENV: 'development',
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    PUBLIC_URL: url,
+    DATABASE_URL: database.url,
+    RESONANS_DEV_AUTH: '1',
+    RESONANS_EDITOR_URL: 'http://localhost:8080',
+    RESONANS_PREVIEW_SECRET: randomUUID(),
+    RESONANS_DEFAULT_LOCALE: 'en',
+  }
+  const server = spawn(program, { cwd: dir, env })
   for (const out of [server.stdout, server.stderr]) out.on('data', (text) => (log += text))
   const stop = () => {
     server.kill()
@@ -64,6 +63,9 @@ export async function startServer(dir: string) {
   }
 
   const project = randomUUID()
+  /** A command of the server's own, as whoever runs the installation gives it. */
+  const admin = (...args: string[]) => execFileSync(program, ['admin', ...args], { cwd: dir, env, encoding: 'utf8' })
+
   /** A call to the management API as the developer of the project. */
   async function edit<T = Record<string, unknown>>(method: string, path: string, body?: object): Promise<T> {
     const form = body instanceof FormData
@@ -105,5 +107,5 @@ export async function startServer(dir: string) {
     const key = async (access: string) => (await edit<{ key: string }>('POST', 'api-keys', { name: access, access })).key
     return { PATH: process.env.PATH!, RESOTONE_URL: url, RESOTONE_TOKEN: await key('published'), RESOTONE_PREVIEW_TOKEN: await key('preview'), RESOTONE_STUDIO: studio }
   }
-  return { url, edit, publish, change, move, token, settings, stop }
+  return { url, project, admin, edit, publish, change, move, token, settings, stop }
 }
