@@ -14,8 +14,8 @@ PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 
-The npm packages in packages/ are not under that licence. They are under the MIT
-licence in packages/LICENSE.
+The npm packages in packages/ and the starter site in examples/nuxt-grundtone/ are
+not under that licence. They are under the MIT licence in the LICENSE file there.
 
 ---
 

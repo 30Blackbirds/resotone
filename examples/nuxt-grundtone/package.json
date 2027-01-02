@@ -1,0 +1,29 @@
+{
+  "name": "nuxt-grundtone-site",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "resotone": "node setup/resotone.mjs",
+    "setup": "node setup/setup.mjs",
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "start": "node --env-file-if-exists=.env .output/server/index.mjs",
+    "typecheck": "nuxt typecheck"
+  },
+  "dependencies": {
+    "@grundtone/icons": "^3.38.0",
+    "@grundtone/nuxt": "^3.44.0",
+    "@portabletext/vue": "^2.0.1",
+    "@resotone/nuxt": "^5.23.0",
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vue-tsc": "^3.4.6"
+  },
+  "engines": {
+    "node": ">=22.9"
+  }
+}

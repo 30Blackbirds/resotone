@@ -1,0 +1,100 @@
+/* The look of this site, on top of Grundtone. Its tokens are at https://docs.grundtone.dev */
+
+/* ---- Your colour: one for each theme. Twice ":root", as the file of Grundtone comes after this one. ---- */
+:root:root {
+  --color-primary: #0f5c52;
+  --color-on-primary: #ffffff;
+}
+:root:root[data-theme='dark'] {
+  --color-primary: #7fd0c2;
+  --color-on-primary: #062b26;
+}
+@media (prefers-color-scheme: dark) {
+  :root:root:not([data-theme]) {
+    --color-primary: #7fd0c2;
+    --color-on-primary: #062b26;
+  }
+}
+
+/* ---- The frame of every page ---- */
+.site {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.site main {
+  flex: 1;
+  padding-bottom: clamp(var(--space-2xl), 7vw, 6rem);
+}
+/* The skip link moves the focus here, and a frame around the whole page says nothing. */
+.site main:focus {
+  outline: none;
+}
+.wrap {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: clamp(var(--space-md), 4vw, var(--space-xl));
+}
+.site-block {
+  margin-block: clamp(var(--space-2xl), 7vw, 6rem) 0;
+}
+/* A heading belongs to what comes after it. */
+.section-header + .site-block {
+  margin-top: var(--space-xl);
+}
+.site h2,
+.site .prose h2 {
+  font-size: clamp(1.75rem, 3.2vw, 2.25rem);
+}
+.site :is(h1, h2) {
+  text-wrap: balance;
+}
+.site .page-title,
+.hero-block .hero__title {
+  font-size: clamp(2.5rem, 7vw, 5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.page-title {
+  margin-block: clamp(var(--space-2xl), 6vw, 5rem) 0;
+}
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-lg);
+}
+figure {
+  margin: 0;
+}
+
+/* ---- Grundtone's hero, as wide as the page ---- */
+.hero-block.hero {
+  max-width: 80rem;
+  margin-inline: auto;
+  padding: clamp(var(--space-2xl), 6vw, 5rem) clamp(var(--space-md), 4vw, var(--space-xl)) 0;
+}
+.hero-block .hero__title {
+  max-width: 16ch;
+}
+.hero-block .hero__visual {
+  max-width: none;
+  border-radius: 0;
+}
+
+/* ---- Text from an editor: what Grundtone's .prose does not style ---- */
+.text {
+  max-width: 42rem;
+}
+.text > :first-child {
+  margin-top: 0;
+}
+.text a {
+  color: var(--color-primary);
+}
+.text picture {
+  display: block;
+  margin-block: var(--space-xl);
+}

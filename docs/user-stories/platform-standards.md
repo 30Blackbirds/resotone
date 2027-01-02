@@ -308,6 +308,7 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 | API | Go tests that call the HTTP handlers (`internal/httpapi/*_test.go`, `internal/delivery/*_test.go`, `internal/app/routes_test.go`) and the contract tests in `internal/apidocs` (route drift, OpenAPI validity, delivery response shapes). | `Lint + Test` |
 | Packages | `packages/`: Vitest unit tests beside the code (`pnpm test`), and each packed package installed in a site of its own and used against the real server and Postgres (`pnpm test:packed`), for Nuxt also in Chromium. They prove criteria marked Unit and Integration. | CI job `Packages` |
 | Starter sites | `packages/starters/`: the site of each framework that Getting started shows, made with its commands, files and newest versions, built for production and used against the real server, in Chromium where it takes a browser (`pnpm test:starters`). They prove criteria marked Integration, every night. | `starter-sites.yml`, every night and by hand |
+| Example site | `packages/starters/example/`: unit tests of the pure parts of `examples/nuxt-grundtone` (`pnpm test`), and the folder copied, set up twice, built and used against the real server and in Chromium (`pnpm test:example`). | `Packages` for the unit tests; `example-site.yml` on pull requests that touch it, and every night |
 | E2E | Playwright with playwright-bdd: `studio/e2e/features/**/*.feature`, run with `pnpm e2e` in `studio/` against the stack `scripts/e2e-stack.sh` starts. | CI job `E2E (Playwright)` |
 
 **Rule: E2E (decided 2026-12-21, changed 2026-12-23).**
@@ -332,7 +333,7 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 - A story that changes a package must not lower its floor, and should raise the floor when it raises coverage (a ratchet by hand).
 - Studio and `packages/` have a coverage command (`pnpm test:coverage`, Vitest v8, lcov for SonarQube) but no floor.
 
-**Other gates (measured, `.github/workflows/ci-go.yml`, `ci-studio.yml`).** `gofumpt`, `golangci-lint`, `gosec` (with a check that it scanned something), `govulncheck`, `go mod tidy` verified, `go test -race`, gitleaks, secret-hygiene, commitlint (conventional commits, header at most 100 characters), actionlint, release-notes guard, CLA check, Sonar (`sonar.yml`, `sonar-project.properties`). Studio: frozen lockfile install, typecheck, unit tests, build, and a check that the build produced an artefact. Packages (`ci-packages.yml`): frozen lockfile install, typecheck, unit tests, a dry run of publishing to npm, and the packed package against the real server. Every night, and not on a pull request: the full browser set (`ci-e2e.yml`) and the starter sites (`starter-sites.yml`). A night that does not pass opens an issue (`report-night.yml`).
+**Other gates (measured, `.github/workflows/ci-go.yml`, `ci-studio.yml`).** `gofumpt`, `golangci-lint`, `gosec` (with a check that it scanned something), `govulncheck`, `go mod tidy` verified, `go test -race`, gitleaks, secret-hygiene, commitlint (conventional commits, header at most 100 characters), actionlint, release-notes guard, CLA check, Sonar (`sonar.yml`, `sonar-project.properties`). Studio: frozen lockfile install, typecheck, unit tests, build, and a check that the build produced an artefact. Packages (`ci-packages.yml`): frozen lockfile install, typecheck, unit tests, a dry run of publishing to npm, and the packed package against the real server. Every night, and not on a pull request: the full browser set (`ci-e2e.yml`) and the starter sites (`starter-sites.yml`). The example site (`example-site.yml`) runs every night and on a pull request that touches it. A night that does not pass opens an issue (`report-night.yml`).
 
 ---
 
@@ -342,7 +343,7 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 
 1. **Naming of projects.** Organisations, projects and memberships are built (M1). Columns, settings and headers from before still say `tenant` or `org` (`tenant_id`, `RESONANS_TENANT_MODE`, `X-Scope-OrgID`), and "org" in `X-Scope-OrgID` means the project.
 2. **Sign-in with a provider.** Resotone's own accounts, mail and sign-in limits are built (M2), beside single sign-on. A map from a provider's groups to organisations is not.
-3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, the field type is still `blocks`, and Studio still has a `blocks` page; the Components screen is M8.
+3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, and the field type is still `blocks`. Studio has the Components screen (M8).
 4. **Activity.** Every change writes its entry, kept for 90 days. The API has the feed and Studio shows it; an Admin exports it as CSV.
 5. **Webhooks.** As the redesign has them since M10: build hooks bundled within one minute, Run now, and kinds. A failed call writes an entry, which Activity shows.
 6. **Import.** No importer exists (M13).

@@ -4,6 +4,9 @@
 [README](../packages/nuxt/README.md) shows how to set it up and the page file most sites need. This
 page is about the rest. For another framework, see [the client](client.md).
 
+To start from a whole site, copy [`examples/nuxt-grundtone`](../examples/nuxt-grundtone/README.md): blocks,
+menus, two languages and a setup that fills a new project.
+
 - [Install it](#install-it)
 - [How it works](#how-it-works)
 - [Several content types](#several-content-types)

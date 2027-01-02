@@ -1,4 +1,14 @@
 {
   "extends": "../client/tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    // The files in examples/ have nothing installed beside them, so their types are found here.
+    "paths": {
+      "@portabletext/vue": ["../node_modules/@portabletext/vue"],
+      "@resotone/nuxt": ["../nuxt/src/module.ts"],
+      "vue": ["../node_modules/vue"]
+    }
+  },
   "include": ["."]
 }
