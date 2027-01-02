@@ -59,7 +59,7 @@ says where the repository is.
 `npm run setup` is safe to run again: it only adds what is missing, and changes nothing that is there.
 It needs a person who may change the content model (an admin of the project), as no API key may. You sign
 in with a provider of your own? Set `RESOTONE_SETUP_TOKEN` to your access token. More than one project?
-It asks which, or takes `RESOTONE_PROJECT`.
+It asks which, or takes `RESOTONE_PROJECT`. A Resotone on another computer must have an `https` address.
 
 ## Where to change what
 
@@ -138,9 +138,12 @@ EXPOSE 3000
 CMD ["node", "/site/server/index.mjs"]
 ```
 
-Put `node_modules`, `.nuxt`, `.output` and `.env*` in a `.dockerignore`, and give the keys when it starts:
+The `.dockerignore` here keeps your keys out of the image. Give them when it starts:
 `docker run --env-file .env -p 3000:3000 my-site`. Inside a container `localhost` is the container, so
 `RESOTONE_URL` must be an address that both it and the editors' browsers reach.
+
+`npm install` warns of packages with known faults. On 2027-01-02 all of them came with Nuxt's own build
+tools. Do not run `npm audit fix --force`: it goes back to an older Nuxt.
 
 With many visitors, keep the pages for a moment: [Keep pages in a cache](../../docs/nuxt.md#keep-pages-in-a-cache).
 

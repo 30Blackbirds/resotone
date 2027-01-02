@@ -8,7 +8,7 @@ export const languages = {
 
 export type Language = keyof typeof languages
 
-export const isLanguage = (value: unknown): value is Language => typeof value === 'string' && value in languages
+export const isLanguage = (value: unknown): value is Language => typeof value === 'string' && Object.hasOwn(languages, value)
 
 /** Reads `/da/about` as the page `about` in Danish. The front page is the page `home`. */
 export function readAddress(path: string): { language: Language; slug: string } {

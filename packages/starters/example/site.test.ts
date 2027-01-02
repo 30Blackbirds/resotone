@@ -31,8 +31,10 @@ let live: Awaited<ReturnType<typeof startSite>>
 let env: Record<string, string>
 let setups: string[]
 
+// Without the rest of the settings of whoever runs the test: these packages came to npm today.
+const { PATH, HOME } = process.env
 const run = async (command: string, ...args: string[]) => {
-  await promisify(execFile)(command, args, { cwd: folder, env: { ...process.env, CI: '1' }, maxBuffer: 1e8 }).catch((error) => {
+  await promisify(execFile)(command, args, { cwd: folder, env: { PATH, HOME, CI: '1' }, maxBuffer: 1e8 }).catch((error) => {
     throw new Error(`"${command} ${args.join(' ')}" failed:\n${error.stdout}\n${error.stderr}`)
   })
 }
@@ -105,6 +107,7 @@ describe('the setup', () => {
     expect(lines(setups[0]!, 'added').length).toBeGreaterThan(10)
     expect(lines(setups[1]!, 'added')).toEqual([])
     expect(lines(setups[1]!, 'kept').length).toBeGreaterThan(10)
+    for (const said of setups) expect(said).not.toContain('signed in')
     const { id } = await server.edit<{ id: string }>('GET', 'content/page/about')
     expect(await server.edit('GET', `documents/${id}/draft`)).toMatchObject({ title: album(0).title })
   })

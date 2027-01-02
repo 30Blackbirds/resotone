@@ -1,7 +1,7 @@
 import type { Link } from '@resotone/nuxt'
 import type { PortableTextVueComponents } from '@portabletext/vue'
 import { h } from 'vue'
-import { addressOf, type Language } from '../../shared/utils/languages'
+import { addressOf, hrefOf, type Language } from '../../shared/utils/languages'
 
 /** How the parts of a rich text are drawn that are not as `@portabletext/vue` draws them. */
 export function richTextParts(language: Language): Partial<PortableTextVueComponents> {
@@ -9,7 +9,7 @@ export function richTextParts(language: Language): Partial<PortableTextVueCompon
     marks: {
       link: ({ value }, { slots }) => {
         const { page, href, newTab } = value as unknown as Link
-        return h('a', { href: page ? addressOf(page.slug, language) : href, ...(newTab && { target: '_blank', rel: 'noopener' }) }, slots.default?.())
+        return h('a', { href: page ? addressOf(page.slug, language) : hrefOf(href ?? '', language), ...(newTab && { target: '_blank', rel: 'noopener' }) }, slots.default?.())
       },
     },
     block: {

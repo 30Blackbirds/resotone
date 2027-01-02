@@ -5,10 +5,11 @@
 // It asks for your email and password in Resotone, and keeps neither. It needs a person who may
 // change the content model (admin of the project), as no API key may. Sign in with a provider of
 // your own? Then set RESOTONE_SETUP_TOKEN to your access token instead.
-import { appendFile, readFile } from 'node:fs/promises'
+import { appendFile, chmod, readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
+import { resotoneAddress } from './address.mjs'
 import sample from './sample.json' with { type: 'json' }
 import { setUp } from './content.mjs'
 
@@ -21,12 +22,14 @@ try {
 const { RESOTONE_URL = 'http://localhost:3000', RESOTONE_STUDIO = 'http://localhost:8080', SITE_URL = 'http://localhost:3100' } = process.env
 
 let token = process.env.RESOTONE_SETUP_TOKEN
+let signedIn = false
 let project
 
 async function api(method, path, body) {
   const isForm = body instanceof FormData
   const answer = await fetch(new URL(`/api/v1/${path}`, RESOTONE_URL), {
     method,
+    redirect: 'manual', // followed, it could take the password or the token to another server
     headers: {
       ...(token && { Authorization: `Bearer ${token}` }),
       ...(project && { 'X-Resotone-Project': project }),
@@ -36,6 +39,9 @@ async function api(method, path, body) {
   }).catch(() => {
     throw new Error(`Resotone does not answer at ${RESOTONE_URL}. Is it running? Another address goes in RESOTONE_URL.`)
   })
+  if (answer.status >= 300 && answer.status < 400) {
+    throw new Error(`${RESOTONE_URL} sends on to ${answer.headers.get('location')}. Nothing was sent there. Put the address Resotone itself answers at in RESOTONE_URL.`)
+  }
   const text = await answer.text()
   const json = text.startsWith('{') ? JSON.parse(text) : {}
   if (answer.ok) return json
@@ -99,12 +105,17 @@ async function writeEnv() {
   }
   if (!lines.length) return
   await appendFile(ENV, `${before && !before.endsWith('\n') ? '\n' : ''}${lines.join('\n')}\n`, { mode: 0o600 })
+  await chmod(ENV, 0o600) // the mode above is for a new file only
   console.log('  added  the addresses and keys to .env')
 }
 
 const input = terminal()
 try {
-  token ||= await signIn(input)
+  resotoneAddress(RESOTONE_URL, { allowHttp: process.env.RESOTONE_ALLOW_HTTP === '1' })
+  if (!token) {
+    token = await signIn(input)
+    signedIn = true
+  }
   project = await chooseProject(input)
   await setUp(api, sample, { siteUrl: new URL(SITE_URL).origin })
   await writeEnv()
@@ -115,4 +126,6 @@ try {
   process.exitCode = 1
 } finally {
   input.close()
+  // A token you brought is yours to end.
+  if (signedIn) await api('POST', 'auth/sign-out').catch((error) => console.error(`You may still be signed in: ${error.message}`))
 }

@@ -12,7 +12,7 @@ export default defineConfig({
   test: {
     projects: [
       // Beside the code, and without a server.
-      { test: { name: 'unit', include: ['*/src/**/*.test.ts', 'starters/example/{setup,text}.test.ts'], server }, resolve: { alias } },
+      { test: { name: 'unit', include: ['*/src/**/*.test.ts', 'starters/example/{address,setup,text}.test.ts'], server }, resolve: { alias } },
       // The package as it is published, against the real server. It builds both first.
       {
         test: {

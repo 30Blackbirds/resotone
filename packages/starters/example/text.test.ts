@@ -18,6 +18,8 @@ describe('the address of a page', () => {
     // English has no prefix, so this is a page with that name.
     ['/en', 'en', 'en'],
     ['/dansk', 'en', 'dansk'],
+    // A word every object in JavaScript has.
+    ['/constructor/about', 'en', 'constructor/about'],
   ] as const)('%s is in %s the page %s', (path, language, slug) => {
     expect(readAddress(path)).toEqual({ language, slug })
   })
@@ -51,6 +53,12 @@ describe('rich text', () => {
     const link = (more: object) => render([block(text(0), { markDefs: [{ _type: 'link', _key: 'l', ...more }] }, ['l'])])
     expect(await link({ page: { type: 'page', slug: 'about' } })).toContain(`<a href="/da/about">${text(0)}</a>`)
     expect(await link({ href: 'https://example.com', newTab: true })).toContain('<a href="https://example.com" target="_blank" rel="noopener">')
+  })
+
+  it('has no address for a link that is a script', async () => {
+    const html = await render([block(text(0), { markDefs: [{ _type: 'link', _key: 'l', href: 'javascript:alert(1)' }] }, ['l'])])
+    expect(html).toContain(text(0))
+    expect(html).not.toMatch(/href|javascript/)
   })
 
   it('draws lists, and a heading of the first level as one of the second', async () => {

@@ -1,6 +1,9 @@
 import type { Page } from '@resotone/nuxt'
 
-/** The global settings and the menus, in one language. The key stays here on the server. */
+/**
+ * The global settings and the menus, in one language. The key stays here on the server, but anybody
+ * can read the answer: every field of `SiteSettings`. So put nothing there a visitor must not see.
+ */
 export default defineEventHandler(async (event): Promise<Site> => {
   const asked = getQuery(event).language
   const language = isLanguage(asked) ? asked : 'en'
