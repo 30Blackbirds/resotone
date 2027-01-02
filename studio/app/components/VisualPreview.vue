@@ -276,6 +276,7 @@ function onMessage(e: MessageEvent) {
       // Closing it gives the focus back to the frame, and so to the field in it.
       frame.value?.focus()
       shell.openPalette()
+      searchedFromPage = true
       break
     case 'pong':
       heartbeat.pong(msg.id)
@@ -295,6 +296,16 @@ watch(
 )
 watch(() => [props.selected, props.selectedKey], sendSelection)
 watch(inline, (on) => send({ type: 'inline', enabled: on }))
+
+// Firefox gives a frame no focus from within a key press, so the search cannot
+// give it back when Escape closes it: its box keeps the focus until it is gone.
+let searchedFromPage = false
+watch(shell.palette, (open) => {
+  if (open || !searchedFromPage) return
+  searchedFromPage = false
+  const box = document.activeElement
+  setTimeout(() => { if ([box, document.body].includes(document.activeElement)) frame.value?.focus() })
+})
 // A new document or address needs a new token; a new locale does not — the
 // live envelope carries it — but reloading keeps the server-rendered first
 // paint in the same language.

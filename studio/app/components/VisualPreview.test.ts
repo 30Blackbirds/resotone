@@ -170,6 +170,40 @@ describe('a click on the page', () => {
   })
 })
 
+describe('the search, opened with the cursor on the page (US-R103)', () => {
+  const closed = async (meanwhile = () => {}) => {
+    useShell().palette.value = false
+    await flushPromises()
+    meanwhile()
+    await new Promise((done) => setTimeout(done))
+  }
+  const nothing = () => (document.activeElement as HTMLElement).blur()
+
+  // As Firefox: the page did not get the focus, and the box has it or is gone.
+  it.each([['is still there', () => {}], ['is gone', nothing]])('gives the cursor back to the page when it closes and its box %s', async (_, box) => {
+    await open()
+    await say({ type: 'palette' })
+    expect(useShell().palette.value).toBe(true)
+    w.get('button').element.focus() // for the box, which the palette has
+    await closed(box)
+    expect(document.activeElement).toBe(w.get('iframe').element)
+  })
+
+  it('takes the cursor from nothing else, and not when it was opened in Studio', async () => {
+    await open()
+    await say({ type: 'palette' })
+    const other = w.get('button').element
+    await closed(() => other.focus())
+    expect(document.activeElement).toBe(other)
+
+    useShell().openPalette()
+    await flushPromises()
+    nothing()
+    await closed()
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
 describe('the screen size (US-R121)', () => {
   const size = (name: string) => w.get<HTMLButtonElement>(`button[aria-label="${name}"]`)
   const chosen = () => ['Desktop', 'Tablet', 'Mobile'].filter((n) => size(n).attributes('aria-pressed') === 'true')

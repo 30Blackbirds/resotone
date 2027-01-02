@@ -71,7 +71,7 @@ It asks which, or takes `RESOTONE_PROJECT`. A Resotone on another computer must 
 | Title and description of a page for search engines | Studio, the SEO fields of the page |
 | Your colour | The top of `app/assets/site.css` |
 | Everything else about the look | `app/assets/site.css`, with [Grundtone's tokens](https://docs.grundtone.dev) |
-| How a block looks | `app/components/blocks/` |
+| How a block looks | `app/components/blocks/`. More in [Grundtone with a CMS](https://docs.grundtone.dev/guide/cms.html) |
 | The site's own words, such as those on the 404 page | `app/utils/words.ts` |
 | The languages | `shared/utils/languages.ts` and `app/utils/words.ts`, a menu for each in `server/api/site.get.ts`, and the same languages in Studio |
 | What the setup adds | `setup/content.mjs` and `setup/sample.json` |
