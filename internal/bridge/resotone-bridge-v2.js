@@ -151,6 +151,13 @@
       }
     }
 
+    // The mouse left the page, so no move says what it is over.
+    function onOut(e) {
+      if (e.relatedTarget) return
+      hover.key = null
+      place(hover, null)
+    }
+
     function onReflow() {
       if (selected.key) place(selected, byKey(selected.key))
       if (hover.key) {
@@ -374,6 +381,7 @@
     global.addEventListener('message', onMessage)
     doc.addEventListener('mousemove', onMove, true)
     doc.addEventListener('mousemove', onRelease, true)
+    doc.addEventListener('mouseout', onOut, true)
     doc.addEventListener('mousedown', onPress, true)
     doc.addEventListener('mouseup', onRelease, true)
     doc.addEventListener('focusout', onLeave, true)
@@ -394,6 +402,7 @@
         global.removeEventListener('message', onMessage)
         doc.removeEventListener('mousemove', onMove, true)
         doc.removeEventListener('mousemove', onRelease, true)
+        doc.removeEventListener('mouseout', onOut, true)
         doc.removeEventListener('mousedown', onPress, true)
         doc.removeEventListener('mouseup', onRelease, true)
         doc.removeEventListener('focusout', onLeave, true)

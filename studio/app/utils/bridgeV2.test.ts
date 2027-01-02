@@ -74,6 +74,19 @@ describe('bridge v2', () => {
     expect(plain.defaultPrevented).toBe(false)
   })
 
+  it('draws no frame for the mouse once it left the page', () => {
+    handle = load().init({ studioOrigin: STUDIO })
+    const [hover] = document.querySelectorAll<HTMLElement>('[data-resotone-overlay]')
+    const h2 = document.querySelector('h2')!
+    h2.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    h2.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.querySelector('a') }))
+    expect(hover!.style.display).toBe('block')
+    h2.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    expect(hover!.style.display).toBe('none')
+    window.dispatchEvent(new Event('resize')) // the page is drawn or scrolled
+    expect(hover!.style.display).toBe('none')
+  })
+
   it('tells two components of one type apart by their keys (US-R370 AC-8)', () => {
     document.querySelector('section')!.insertAdjacentHTML('beforeend', '<article data-resotone-key="card2" data-resotone-component="card"><p>Tour</p></article>')
     handle = load().init({ studioOrigin: STUDIO })
