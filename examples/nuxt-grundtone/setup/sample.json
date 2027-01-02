@@ -1,0 +1,902 @@
+{
+  "source": "Names, facts and the explained words are from rockfaker (MIT), seed 42: internal/testfake/rockfaker.seed-42.json in the Resotone repository.",
+  "images": {
+    "echo": {
+      "file": "echo.png",
+      "alt": {
+        "en": "Half circles in red, yellow and cream spread out from a small red stage",
+        "da": "Halvcirkler i rød, gul og creme breder sig ud fra en lille rød scene"
+      }
+    },
+    "room": {
+      "file": "room.png",
+      "alt": {
+        "en": "Rows of dots for the seats, with a single one in red",
+        "da": "Rækker af prikker for pladserne, hvor en enkelt er rød"
+      }
+    },
+    "share": {
+      "file": "share.png",
+      "alt": {
+        "en": "Half circles in red, yellow and cream",
+        "da": "Halvcirkler i rød, gul og creme"
+      }
+    }
+  },
+  "settings": {
+    "siteName": "Ekko Klub",
+    "description": {
+      "en": "Concerts in Aalborg for up to 270 people.",
+      "da": "Koncerter i Aalborg for op til 270 gæster."
+    },
+    "footerText": {
+      "en": "Aalborg, Denmark. Room for 270.",
+      "da": "Aalborg, Danmark. Plads til 270."
+    },
+    "shareImage": "image:share"
+  },
+  "pages": [
+    {
+      "slug": "concerts",
+      "title": "Concerts",
+      "body": {
+        "seoTitle": {
+          "en": "Concerts",
+          "da": "Koncerter"
+        },
+        "seoDescription": {
+          "en": "The bands that play at Ekko Klub.",
+          "da": "De bands, der spiller på Ekko Klub."
+        },
+        "body": [
+          {
+            "_type": "hero",
+            "heading": {
+              "en": "Concerts",
+              "da": "Koncerter"
+            },
+            "subheading": {
+              "en": "Five bands, one room. Every concert starts with a soundcheck and ends with the lights on.",
+              "da": "Fem bands, ét rum. Hver koncert begynder med en lydprøve og slutter med lyset tændt."
+            }
+          },
+          {
+            "_type": "feature_grid",
+            "features": [
+              {
+                "title": {
+                  "en": "Kobber Natbus",
+                  "da": "Kobber Natbus"
+                },
+                "icon": "guitar",
+                "body": {
+                  "en": "Viking Metal from Malmö, together since 1993.",
+                  "da": "Viking Metal fra Malmö, sammen siden 1993."
+                }
+              },
+              {
+                "title": {
+                  "en": "Kobber Tordenskrald",
+                  "da": "Kobber Tordenskrald"
+                },
+                "icon": "drum",
+                "body": {
+                  "en": "Nordic Noir Wave from Aalborg, together since 2006.",
+                  "da": "Nordic Noir Wave fra Aalborg, sammen siden 2006."
+                }
+              },
+              {
+                "title": {
+                  "en": "Brændende Bro Nordlys",
+                  "da": "Brændende Bro Nordlys"
+                },
+                "icon": "music",
+                "body": {
+                  "en": "Viking Metal from Roskilde, together since 1975.",
+                  "da": "Viking Metal fra Roskilde, sammen siden 1975."
+                }
+              },
+              {
+                "title": {
+                  "en": "Tordenskrald Kobber",
+                  "da": "Tordenskrald Kobber"
+                },
+                "icon": "headphones",
+                "body": {
+                  "en": "Hygge Pop from Roskilde, together since 1973.",
+                  "da": "Hygge Pop fra Roskilde, sammen siden 1973."
+                }
+              },
+              {
+                "title": {
+                  "en": "Frekvens Refræn",
+                  "da": "Frekvens Refræn"
+                },
+                "icon": "speaker",
+                "body": {
+                  "en": "Fjord Folk from Malmö, together since 1976.",
+                  "da": "Fjord Folk fra Malmö, sammen siden 1976."
+                }
+              }
+            ]
+          },
+          {
+            "_type": "cta",
+            "heading": {
+              "en": "New to the club?",
+              "da": "Ny på stedet?"
+            },
+            "label": {
+              "en": "About the club",
+              "da": "Om stedet"
+            },
+            "href": "/about"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "about",
+      "title": "About",
+      "body": {
+        "seoTitle": {
+          "en": "About the club",
+          "da": "Om stedet"
+        },
+        "seoDescription": {
+          "en": "What Ekko Klub is, and how to play there.",
+          "da": "Hvad Ekko Klub er, og hvordan man kommer til at spille der."
+        },
+        "body": [
+          {
+            "_type": "hero",
+            "heading": {
+              "en": "About the club",
+              "da": "Om stedet"
+            },
+            "subheading": {
+              "en": "Ekko Klub is one room in Aalborg with a stage at one end and a bar at the other.",
+              "da": "Ekko Klub er ét rum i Aalborg med en scene i den ene ende og en bar i den anden."
+            }
+          },
+          {
+            "_type": "rich_text",
+            "format": "portable_text",
+            "value": {
+              "en": [
+                {
+                  "_type": "block",
+                  "style": "h2",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Play here",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Write to us with three things. We answer ",
+                      "marks": []
+                    },
+                    {
+                      "_type": "span",
+                      "text": "every",
+                      "marks": [
+                        "em"
+                      ]
+                    },
+                    {
+                      "_type": "span",
+                      "text": " band, also when the answer is no.",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Two songs you have recorded",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "The dates you can play",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Your rider, if you have one",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "h2",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "On the day",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "The day has the same order for everybody:",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Load in",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Soundcheck",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Doors open",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "The concert",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "image",
+                  "asset": "image:room"
+                }
+              ],
+              "da": [
+                {
+                  "_type": "block",
+                  "style": "h2",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Spil her",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Skriv til os med tre ting. Vi svarer ",
+                      "marks": []
+                    },
+                    {
+                      "_type": "span",
+                      "text": "alle",
+                      "marks": [
+                        "em"
+                      ]
+                    },
+                    {
+                      "_type": "span",
+                      "text": " bands, også når svaret er nej.",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "To numre, I har indspillet",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "De datoer, I kan spille",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Jeres rider, hvis I har en",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "h2",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "På dagen",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Dagen har den samme rækkefølge for alle:",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Udstyret bæres ind",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Lydprøve",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Dørene åbnes",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Koncerten",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "number",
+                  "level": 1
+                },
+                {
+                  "_type": "image",
+                  "asset": "image:room"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "home",
+      "title": "Home",
+      "body": {
+        "seoTitle": {
+          "en": "Concerts in Aalborg",
+          "da": "Koncerter i Aalborg"
+        },
+        "seoDescription": {
+          "en": "Ekko Klub has room for 270 people, and you are never far from the stage.",
+          "da": "Ekko Klub har plads til 270 gæster, og du er aldrig langt fra scenen."
+        },
+        "shareImage": "image:share",
+        "body": [
+          {
+            "_type": "hero",
+            "eyebrow": {
+              "en": "Aalborg, room for 270",
+              "da": "Aalborg, plads til 270"
+            },
+            "heading": {
+              "en": "A small room with a big echo",
+              "da": "Et lille rum med stort ekko"
+            },
+            "subheading": {
+              "en": "Ekko Klub is a place for live music. You are never far from the stage.",
+              "da": "Ekko Klub er et sted for levende musik. Du er aldrig langt fra scenen."
+            },
+            "image": "image:echo",
+            "ctaLabel": {
+              "en": "See the concerts",
+              "da": "Se koncerterne"
+            },
+            "ctaHref": "/concerts",
+            "secondaryCtaLabel": {
+              "en": "About the club",
+              "da": "Om stedet"
+            },
+            "secondaryCtaHref": "/about"
+          },
+          {
+            "_type": "section_header",
+            "anchor": "next",
+            "heading": {
+              "en": "Next on stage",
+              "da": "Næste på scenen"
+            },
+            "lead": {
+              "en": "Three bands that have not played here before.",
+              "da": "Tre bands, der ikke har spillet her før."
+            }
+          },
+          {
+            "_type": "feature_grid",
+            "features": [
+              {
+                "title": {
+                  "en": "Kobber Natbus",
+                  "da": "Kobber Natbus"
+                },
+                "icon": "guitar",
+                "body": {
+                  "en": "Viking Metal from Malmö, together since 1993.",
+                  "da": "Viking Metal fra Malmö, sammen siden 1993."
+                }
+              },
+              {
+                "title": {
+                  "en": "Kobber Tordenskrald",
+                  "da": "Kobber Tordenskrald"
+                },
+                "icon": "drum",
+                "body": {
+                  "en": "Nordic Noir Wave from Aalborg, together since 2006.",
+                  "da": "Nordic Noir Wave fra Aalborg, sammen siden 2006."
+                }
+              },
+              {
+                "title": {
+                  "en": "Brændende Bro Nordlys",
+                  "da": "Brændende Bro Nordlys"
+                },
+                "icon": "music",
+                "body": {
+                  "en": "Viking Metal from Roskilde, together since 1975.",
+                  "da": "Viking Metal fra Roskilde, sammen siden 1975."
+                }
+              }
+            ]
+          },
+          {
+            "_type": "rich_text",
+            "format": "portable_text",
+            "value": {
+              "en": [
+                {
+                  "_type": "block",
+                  "style": "h2",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Your evening",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [
+                    {
+                      "_type": "link",
+                      "_key": "about",
+                      "kind": "page",
+                      "target": "page:about"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "There are no numbered seats, so come early if you want to sit. Read more ",
+                      "marks": []
+                    },
+                    {
+                      "_type": "span",
+                      "text": "about the club",
+                      "marks": [
+                        "about"
+                      ]
+                    },
+                    {
+                      "_type": "span",
+                      "text": " before you go.",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "The doors open an hour before the concert",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "The cloakroom is free",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "There is a ramp at the side door",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                }
+              ],
+              "da": [
+                {
+                  "_type": "block",
+                  "style": "h2",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Din aften",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [
+                    {
+                      "_type": "link",
+                      "_key": "about",
+                      "kind": "page",
+                      "target": "page:about"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Der er ingen nummererede pladser, så kom i god tid, hvis du vil sidde ned. Læs mere ",
+                      "marks": []
+                    },
+                    {
+                      "_type": "span",
+                      "text": "om stedet",
+                      "marks": [
+                        "about"
+                      ]
+                    },
+                    {
+                      "_type": "span",
+                      "text": ", før du tager afsted.",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Dørene åbnes en time før koncerten",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Garderoben er gratis",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                },
+                {
+                  "_type": "block",
+                  "style": "normal",
+                  "markDefs": [],
+                  "children": [
+                    {
+                      "_type": "span",
+                      "text": "Der er en rampe ved sidedøren",
+                      "marks": []
+                    }
+                  ],
+                  "listItem": "bullet",
+                  "level": 1
+                }
+              ]
+            }
+          },
+          {
+            "_type": "image",
+            "asset": "image:room",
+            "caption": {
+              "en": "All 270 places, and yours.",
+              "da": "Alle 270 pladser, og din."
+            }
+          },
+          {
+            "_type": "faq",
+            "heading": {
+              "en": "Words you hear backstage",
+              "da": "Ord, du hører bag scenen"
+            },
+            "questions": [
+              {
+                "question": {
+                  "en": "What is a booking?",
+                  "da": "Hvad er en booking?"
+                },
+                "answer": {
+                  "en": "An agreement that a band plays a given place on a given date.",
+                  "da": "Aftale om at et band spiller et bestemt sted på en bestemt dato."
+                }
+              },
+              {
+                "question": {
+                  "en": "Who is the A&R?",
+                  "da": "Hvem er A&R?"
+                },
+                "answer": {
+                  "en": "The label's talent scout and creative adviser.",
+                  "da": "Pladeselskabets talentspejder og kunstneriske rådgiver."
+                }
+              },
+              {
+                "question": {
+                  "en": "What is a rider?",
+                  "da": "Hvad er en rider?"
+                },
+                "answer": {
+                  "en": "The artist's list of backstage, technical and catering requirements for a show.",
+                  "da": "Kunstnerens krav til backstage, teknik og forplejning ved en koncert."
+                }
+              },
+              {
+                "question": {
+                  "en": "What is a setlist?",
+                  "da": "Hvad er en setliste?"
+                },
+                "answer": {
+                  "en": "The order of songs a band plays at a show.",
+                  "da": "Rækkefølgen af numre, bandet spiller til en koncert."
+                }
+              },
+              {
+                "question": {
+                  "en": "What is a soundcheck?",
+                  "da": "Hvad er et soundcheck?"
+                },
+                "answer": {
+                  "en": "Rehearsal before the show where the sound is tuned to the room.",
+                  "da": "Prøve før koncerten, hvor lyden justeres til rummet."
+                }
+              }
+            ]
+          },
+          {
+            "_type": "cta",
+            "heading": {
+              "en": "Does your band want to play here?",
+              "da": "Vil dit band spille her?"
+            },
+            "label": {
+              "en": "How to get on the stage",
+              "da": "Sådan kommer I på scenen"
+            },
+            "href": "/about"
+          }
+        ]
+      }
+    }
+  ],
+  "navigation": {
+    "Header": [
+      {
+        "label": "Concerts",
+        "page": "concerts"
+      },
+      {
+        "label": "About",
+        "page": "about"
+      }
+    ],
+    "Header-da": [
+      {
+        "label": "Koncerter",
+        "page": "concerts"
+      },
+      {
+        "label": "Om stedet",
+        "page": "about"
+      }
+    ],
+    "Footer": [
+      {
+        "label": "Front page",
+        "page": "home"
+      },
+      {
+        "label": "Concerts",
+        "page": "concerts"
+      },
+      {
+        "label": "About the club",
+        "page": "about"
+      }
+    ],
+    "Footer-da": [
+      {
+        "label": "Forside",
+        "page": "home"
+      },
+      {
+        "label": "Koncerter",
+        "page": "concerts"
+      },
+      {
+        "label": "Om stedet",
+        "page": "about"
+      }
+    ]
+  }
+}
