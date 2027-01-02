@@ -313,7 +313,8 @@
 
     // Capture phase: a click selects the component; it must not follow a link
     // or submit a form inside the preview. While typing on the page a click in
-    // a text element places the caret instead.
+    // a text element places the caret instead, also when the text is in a link, a
+    // button or a <summary>.
     function onClick(e) {
       var el = component(e.target)
       if (inline) {
@@ -323,6 +324,15 @@
             setSelected(el.getAttribute(KEY))
             post('select', { key: el.getAttribute(KEY), path: valuePath(e.target) })
           }
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+        // A space or Enter typed in such a text: the browser makes a click of it
+        // on the element around the text.
+        if (e.detail === 0 && isText(doc.activeElement) && e.target.contains(doc.activeElement)) {
+          e.preventDefault()
+          e.stopPropagation()
           return
         }
       }

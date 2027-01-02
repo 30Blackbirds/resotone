@@ -314,6 +314,8 @@ describe('in a browser', () => {
     await typeIn('components.0.heading', 'live')
     const address = site.url()
     await typeIn('components.0.ctaLabel', 'live') // in a link, which must not be followed
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(300)
     expect(site.url()).toBe(address)
     // In a <summary>, where a click and a space fold the answer away.
     const faq = (await site.locator('[data-resotone-path$=".questions.0.question"]').getAttribute('data-resotone-path'))!

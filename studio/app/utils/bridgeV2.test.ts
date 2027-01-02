@@ -123,14 +123,38 @@ describe('bridge v2', () => {
     expect(posted.at(-1)!.msg).toMatchObject({ type: 'text', path: 'components.0.items.0.title', value: 'Concerts <b>2027</b>' })
     expect(h2.querySelector('b')).toBeNull()
 
-    // A click in the text places the caret: it still selects, but is not cancelled.
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
-    h2.dispatchEvent(click)
-    expect(click.defaultPrevented).toBe(false)
+    h2.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     expect(posted.at(-1)!.msg).toMatchObject({ type: 'select', key: 'card1', path: 'components.0.items.0.title' })
 
     fromStudio({ type: 'inline', enabled: false })
     expect(h2.getAttribute('contenteditable')).toBeNull()
+  })
+
+  it.each(['a href="/x"', 'button', 'summary'])('US-R114: typing in a text inside <%s> does not do what a click on it does', (tag) => {
+    const name = tag.split(' ')[0]!
+    document.querySelector('article')!.insertAdjacentHTML('beforeend', `<${tag}><span data-resotone-path="components.0.items.0.label" data-resotone-text>${text(0)}</span></${name}>`)
+    const words = document.querySelector<HTMLElement>('article span')!
+    const around = words.parentElement!
+    const site = vi.fn()
+    around.addEventListener('click', site)
+    words.tabIndex = 0 // jsdom gives no focus to contenteditable
+    handle = load().init({ studioOrigin: STUDIO })
+    fromStudio({ type: 'inline', enabled: true })
+    const click = (on: HTMLElement, detail: number) => {
+      const e = new MouseEvent('click', { bubbles: true, cancelable: true, detail })
+      on.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+
+    words.focus()
+    expect(click(words, 1)).toBe(true)
+    expect(posted.at(-1)!.msg).toMatchObject({ type: 'select', key: 'card1', path: 'components.0.items.0.label' })
+
+    // The click the browser makes of a space: it stays where the cursor is, so Studio is told nothing.
+    const before = posted.length
+    expect(click(around, 0)).toBe(true)
+    expect(posted.length).toBe(before)
+    expect(site).not.toHaveBeenCalled()
   })
 
   it('pastes plain text only', () => {
