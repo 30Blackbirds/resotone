@@ -1,3 +1,10 @@
+## [5.23.1](https://github.com/30blackbirds/resotone/compare/v5.23.0...v5.23.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **examples:** send a password only to the address that was given ([6ede5ad](https://github.com/30blackbirds/resotone/commit/6ede5ad6915a12944b7c9284faf510cf6c405864))
+
 # [5.23.0](https://github.com/30blackbirds/resotone/compare/v5.22.0...v5.23.0) (2027-01-01)
 
 
